@@ -458,6 +458,13 @@ test('Server --hosting mode disables backend APIs, serves static files & valid e
     assert.ok(html.includes('id="disclaimer-checkbox"'));
     assert.ok(html.includes('id="btn-disclaimer-accept"'));
     assert.ok(html.includes('id="extension-gate"'));
+    assert.ok(html.includes('id="usage-panel-browser"'));
+    assert.ok(html.includes('id="usage-panel-android"'));
+    assert.ok(html.includes('id="usage-panel-desktop"'));
+    assert.ok(html.includes('data-dl="androidApk"'));
+    assert.ok(html.includes('data-dl="winSetup"'));
+    assert.ok(html.includes('data-dl="linuxAppImage"'));
+    assert.ok(html.includes('https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-v1.3.3-android.apk'));
     assert.ok(html.includes('https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag'));
     assert.ok(html.includes('id="btn-copy-userscript"'));
 

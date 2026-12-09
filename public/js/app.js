@@ -101,6 +101,12 @@ const els = {
   extMethodButtons: Array.from(document.querySelectorAll('.ext-method-btn')),
   extMethodViolentmonkey: document.getElementById('ext-method-violentmonkey'),
   extMethodCustom: document.getElementById('ext-method-custom'),
+  usageModeButtons: Array.from(document.querySelectorAll('.usage-mode-btn')),
+  usagePanelBrowser: document.getElementById('usage-panel-browser'),
+  usagePanelAndroid: document.getElementById('usage-panel-android'),
+  usagePanelDesktop: document.getElementById('usage-panel-desktop'),
+  releaseTagAndroid: document.getElementById('release-tag-android'),
+  releaseTagDesktop: document.getElementById('release-tag-desktop'),
   extUserscriptInstall: document.getElementById('ext-userscript-install'),
   extUserscriptCode: document.getElementById('ext-userscript-code'),
   btnCopyUserscript: document.getElementById('btn-copy-userscript'),
@@ -1343,6 +1349,10 @@ function bindEvents() {
     });
   }
 
+  els.usageModeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => selectUsageMode(btn.dataset.usageMode || 'browser'));
+  });
+
   els.extMethodButtons.forEach((methodBtn) => {
     methodBtn.addEventListener('click', () => {
       const target = methodBtn.dataset.extMethod;
@@ -1461,6 +1471,82 @@ function registerServiceWorker() {
 
 const DISCLAIMER_STORAGE_KEY = 'netflex_disclaimer_accepted_v1';
 
+const DEFAULT_RELEASE_LINKS = {
+  tag: 'v1.3.3',
+  androidApk: 'https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-v1.3.3-android.apk',
+  winSetup: 'https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex.Setup.1.3.3.exe',
+  winZip: 'https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-1.3.3-win.zip',
+  linuxAppImage: 'https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-1.3.3.AppImage',
+  linuxDeb: 'https://github.com/danlig/net-flex/releases/download/v1.3.3/net-flex_1.3.3_amd64.deb',
+  releasesPage: 'https://github.com/danlig/net-flex/releases/latest',
+};
+let releaseFetchPromise = null;
+
+function selectUsageMode(mode) {
+  els.usageModeButtons.forEach((b) => {
+    const active = b.dataset.usageMode === mode;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  if (els.usagePanelBrowser) els.usagePanelBrowser.classList.toggle('hidden', mode !== 'browser');
+  if (els.usagePanelAndroid) els.usagePanelAndroid.classList.toggle('hidden', mode !== 'android');
+  if (els.usagePanelDesktop) els.usagePanelDesktop.classList.toggle('hidden', mode !== 'desktop');
+}
+
+function applyReleaseLinks(links) {
+  document.querySelectorAll('[data-dl]').forEach((anchor) => {
+    const key = anchor.dataset.dl;
+    if (key && links[key]) {
+      anchor.href = links[key];
+    }
+  });
+  if (links.tag) {
+    if (els.releaseTagAndroid) els.releaseTagAndroid.textContent = links.tag;
+    if (els.releaseTagDesktop) els.releaseTagDesktop.textContent = links.tag;
+  }
+}
+
+function loadLatestGithubRelease() {
+  if (releaseFetchPromise) return releaseFetchPromise;
+  applyReleaseLinks(DEFAULT_RELEASE_LINKS);
+
+  releaseFetchPromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch('https://api.github.com/repos/danlig/net-flex/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) return DEFAULT_RELEASE_LINKS;
+      const data = await res.json();
+      const assets = Array.isArray(data && data.assets) ? data.assets : [];
+      const links = {
+        ...DEFAULT_RELEASE_LINKS,
+        tag: (data && data.tag_name) || DEFAULT_RELEASE_LINKS.tag,
+        releasesPage: (data && data.html_url) || DEFAULT_RELEASE_LINKS.releasesPage,
+      };
+      for (const asset of assets) {
+        const name = String((asset && asset.name) || '');
+        const url = asset && asset.browser_download_url;
+        if (!url) continue;
+        if (/\.apk$/i.test(name)) links.androidApk = url;
+        else if (/setup.*\.exe$/i.test(name) || /\.exe$/i.test(name)) links.winSetup = url;
+        else if (/-win\.zip$/i.test(name)) links.winZip = url;
+        else if (/\.AppImage$/i.test(name)) links.linuxAppImage = url;
+        else if (/\.deb$/i.test(name)) links.linuxDeb = url;
+      }
+      applyReleaseLinks(links);
+      return links;
+    } catch (_err) {
+      return DEFAULT_RELEASE_LINKS;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  return releaseFetchPromise;
+}
+
 function setAppLockedForGate(locked) {
   document.body.classList.toggle('ext-gate-locked', locked);
   if (els.topbar) els.topbar.inert = locked;
@@ -1542,7 +1628,12 @@ async function ensureHostingExtensionGate() {
     }
   }
 
-  if (els.extGate) els.extGate.classList.remove('hidden');
+  if (els.extGate) {
+    const defaultMode = /Android/i.test(navigator.userAgent) ? 'android' : 'browser';
+    selectUsageMode(defaultMode);
+    els.extGate.classList.remove('hidden');
+  }
+  loadLatestGithubRelease();
 
   let userscriptSource = '';
   const userscriptUrl = cfg.userscriptUrl || '/extension/net-flex-companion.user.js';
@@ -1657,6 +1748,7 @@ async function init() {
   try {
     await ensureDisclaimerAccepted();
     await initApiMode();
+    loadLatestGithubRelease();
     if (isHostingMode()) {
       await ensureHostingExtensionGate();
       await initExtensionImgRules();

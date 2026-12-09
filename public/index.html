@@ -173,6 +173,19 @@
         </div>
         <span id="backup-feedback" class="section-meta" role="status" aria-live="polite"></span>
       </div>
+
+      <div id="app-downloads-section" class="local-backup-box">
+        <h3 class="sidebar-title">App Native (Android &amp; Desktop)</h3>
+        <p class="section-meta">
+          Scarica l'ultima release ufficiale: tutto incluso senza bisogno di estensioni browser.
+        </p>
+        <div class="local-backup-actions">
+          <a class="btn btn-sm" data-dl="androidApk" href="https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-v1.3.3-android.apk" target="_blank" rel="noopener noreferrer">📱 Android (.apk)</a>
+          <a class="btn btn-sm" data-dl="winSetup" href="https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex.Setup.1.3.3.exe" target="_blank" rel="noopener noreferrer">💻 Windows (.exe)</a>
+          <a class="btn btn-sm" data-dl="linuxAppImage" href="https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-1.3.3.AppImage" target="_blank" rel="noopener noreferrer">🐧 Linux (.AppImage)</a>
+          <a class="btn btn-sm" data-dl="releasesPage" href="https://github.com/danlig/net-flex/releases/latest" target="_blank" rel="noopener noreferrer">Tutte le release →</a>
+        </div>
+      </div>
     </div>
   </dialog>
 
@@ -264,94 +277,220 @@
     </div>
   </div>
 
-  <!-- Mandatory Extension Gate (Hosting Mode) -->
+  <!-- Mandatory Usage Mode & Extension Gate (Hosting Mode) -->
   <div id="extension-gate" class="ext-gate hidden" role="dialog" aria-modal="true" aria-labelledby="ext-gate-title">
     <div class="ext-gate-card">
-      <span class="ext-gate-badge">Modalità Hosting • Zero Backend</span>
-      <h1 id="ext-gate-title" class="ext-gate-title">Estensione Browser Richiesta</h1>
+      <span class="ext-gate-badge">Modalità Hosting • 100% Locale</span>
+      <h1 id="ext-gate-title" class="ext-gate-title">Scegli come usare NET-Flex</h1>
       <p id="ext-gate-desc" class="ext-gate-desc">
-        In questa modalità NET-Flex funziona interamente nel tuo browser con database locale: il server non effettua alcuna chiamata o proxy. Scegli uno dei <strong>2 metodi</strong> qui sotto per continuare:
+        NET-Flex funziona al 100% in locale senza backend proxy o database remoto. Puoi usarlo subito tramite <strong>App Android</strong>, <strong>App Desktop</strong> oppure direttamente nel <strong>Browser con Estensione</strong>:
       </p>
 
-      <div class="ext-method-tabs" role="tablist" aria-label="Metodo di collegamento">
-        <button type="button" class="ext-method-btn active" data-ext-method="violentmonkey" role="tab" aria-selected="true">
-          1. Violentmonkey (Chrome Web Store)
+      <div class="usage-mode-tabs" role="tablist" aria-label="Modalità di utilizzo">
+        <button type="button" class="usage-mode-btn active" data-usage-mode="browser" role="tab" aria-selected="true">
+          🧩 Browser + Estensione
         </button>
-        <button type="button" class="ext-method-btn" data-ext-method="custom" role="tab" aria-selected="false">
-          2. Estensione Custom (.zip)
+        <button type="button" class="usage-mode-btn" data-usage-mode="android" role="tab" aria-selected="false">
+          📱 App Android
+        </button>
+        <button type="button" class="usage-mode-btn" data-usage-mode="desktop" role="tab" aria-selected="false">
+          💻 App Desktop
         </button>
       </div>
 
-      <!-- Opzione 1: Violentmonkey -->
-      <div id="ext-method-violentmonkey" class="ext-method-panel">
-        <div class="ext-gate-actions">
+      <!-- Modalità 1: Browser + Estensione -->
+      <div id="usage-panel-browser" class="usage-panel">
+        <div class="ext-method-tabs" role="tablist" aria-label="Metodo di collegamento browser">
+          <button type="button" class="ext-method-btn active" data-ext-method="violentmonkey" role="tab" aria-selected="true">
+            1. Violentmonkey (Chrome Web Store)
+          </button>
+          <button type="button" class="ext-method-btn" data-ext-method="custom" role="tab" aria-selected="false">
+            2. Estensione Custom (.zip)
+          </button>
+        </div>
+
+        <!-- Opzione 1: Violentmonkey -->
+        <div id="ext-method-violentmonkey" class="ext-method-panel">
+          <div class="ext-gate-actions">
+            <a
+              class="btn btn-primary"
+              href="https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              🧩 Apri Violentmonkey sullo Store
+            </a>
+            <a
+              id="ext-userscript-install"
+              class="btn"
+              href="/extension/net-flex-companion.user.js"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ⚡ Installa script (.user.js)
+            </a>
+          </div>
+
+          <ol class="ext-guide-steps">
+            <li>Installa <strong>Violentmonkey</strong> dal Chrome Web Store (o su Firefox / Edge / Violentmonkey Android).</li>
+            <li>Clicca <strong>Installa script (.user.js)</strong> qui sopra per aggiungerlo in 1 clic, <em>oppure</em> apri la dashboard di Violentmonkey → <strong>+ Nuovo</strong> e incolla il codice JS qui sotto (poi salva con <code>Ctrl+S</code>).</li>
+            <li>Torna su questa scheda e <strong>ricarica la pagina</strong> (<code>F5</code> / <code>Ctrl+R</code>): Violentmonkey si inietta solo dopo il refresh.</li>
+          </ol>
+
+          <div class="ext-code-box">
+            <div class="ext-code-head">
+              <span>net-flex-companion.user.js</span>
+              <button id="btn-copy-userscript" class="btn btn-sm" type="button">📋 Copia codice JS</button>
+            </div>
+            <pre id="ext-userscript-code" class="ext-code-pre"><code>Caricamento script...</code></pre>
+          </div>
+        </div>
+
+        <!-- Opzione 2: Estensione Custom (.zip) -->
+        <div id="ext-method-custom" class="ext-method-panel hidden">
+          <div class="ext-gate-actions">
+            <a id="ext-gate-download" class="btn btn-primary" href="/extension/net-flex-extension.zip" download="net-flex-extension.zip">
+              ⬇ Scarica estensione (.zip)
+            </a>
+          </div>
+
+          <div class="ext-gate-guide">
+            <div class="ext-gate-tabs" role="tablist" aria-label="Istruzioni per browser">
+              <button type="button" class="ext-tab-btn active" data-ext-tab="chromium" role="tab" aria-selected="true">Chrome / Edge / Brave</button>
+              <button type="button" class="ext-tab-btn" data-ext-tab="firefox" role="tab" aria-selected="false">Firefox</button>
+            </div>
+
+            <ol id="ext-guide-chromium" class="ext-guide-steps">
+              <li>Scarica ed estrai il file <strong>net-flex-extension.zip</strong> in una cartella del tuo dispositivo.</li>
+              <li>Apri <code>chrome://extensions</code> (o <code>edge://extensions</code> / <code>brave://extensions</code>) e attiva la <strong>Modalità sviluppatore</strong>.</li>
+              <li>Clicca <strong>Carica estensione non pacchettizzata</strong> e seleziona la cartella estratta (contenente <code>manifest.json</code>).</li>
+              <li>Torna qui e clicca <strong>Ricontrolla</strong> per sbloccare NET-Flex.</li>
+            </ol>
+
+            <ol id="ext-guide-firefox" class="ext-guide-steps hidden">
+              <li>Scarica ed estrai il file <strong>net-flex-extension.zip</strong> in una cartella del tuo dispositivo.</li>
+              <li>Apri <code>about:debugging#/runtime/this-firefox</code> nella barra degli indirizzi.</li>
+              <li>Clicca <strong>Carica componente aggiuntivo temporaneo…</strong> e seleziona il file <code>manifest.json</code> dalla cartella estratta.</li>
+              <li>Torna qui e clicca <strong>Ricontrolla</strong> per sbloccare NET-Flex.</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="ext-gate-footer">
+          <button id="btn-ext-recheck" class="btn btn-primary" type="button">↻ Ho installato — Ricontrolla</button>
+          <p id="ext-gate-status" class="ext-gate-status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <!-- Modalità 2: App Android -->
+      <div id="usage-panel-android" class="usage-panel hidden">
+        <div class="download-card">
+          <div class="download-card-head">
+            <h3>NET-Flex per Android</h3>
+            <span id="release-tag-android" class="release-version-pill">v1.3.3</span>
+          </div>
+          <p class="ext-gate-desc">
+            App nativa Android con bridge integrato: nessuna estensione richiesta, database locale sul telefono e player ottimizzato fullscreen.
+          </p>
+          <div class="ext-gate-actions">
+            <a
+              class="btn btn-primary"
+              data-dl="androidApk"
+              href="https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-v1.3.3-android.apk"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ⬇ Scarica App Android (.apk)
+            </a>
+            <a
+              class="btn"
+              data-dl="releasesPage"
+              href="https://github.com/danlig/net-flex/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Tutte le release →
+            </a>
+          </div>
+          <ol class="ext-guide-steps">
+            <li>Scarica il file <strong>.apk</strong> sul tuo smartphone Android.</li>
+            <li>Apri il file e consenti l'installazione da sorgenti sconosciute se richiesto.</li>
+            <li>Avvia <strong>NET-Flex</strong> e importa i tuoi plugin <code>.netflex.json</code>.</li>
+          </ol>
+        </div>
+      </div>
+
+      <!-- Modalità 3: App Desktop -->
+      <div id="usage-panel-desktop" class="usage-panel hidden">
+        <div class="download-card">
+          <div class="download-card-head">
+            <h3>NET-Flex Desktop (Windows &amp; Linux)</h3>
+            <span id="release-tag-desktop" class="release-version-pill">v1.3.3</span>
+          </div>
+          <p class="ext-gate-desc">
+            App Desktop standalone con bridge nativo integrato: gestisce richieste, header e streaming direttamente senza estensioni browser.
+          </p>
+
+          <div class="download-os-grid">
+            <div class="download-os-card">
+              <h4>🪟 Windows</h4>
+              <div class="download-links-row">
+                <a
+                  class="btn btn-primary"
+                  data-dl="winSetup"
+                  href="https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex.Setup.1.3.3.exe"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  ⬇ Installer (.exe)
+                </a>
+                <a
+                  class="btn"
+                  data-dl="winZip"
+                  href="https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-1.3.3-win.zip"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  📦 Portable (.zip)
+                </a>
+              </div>
+            </div>
+
+            <div class="download-os-card">
+              <h4>🐧 Linux</h4>
+              <div class="download-links-row">
+                <a
+                  class="btn btn-primary"
+                  data-dl="linuxAppImage"
+                  href="https://github.com/danlig/net-flex/releases/download/v1.3.3/NET-Flex-1.3.3.AppImage"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  ⬇ AppImage
+                </a>
+                <a
+                  class="btn"
+                  data-dl="linuxDeb"
+                  href="https://github.com/danlig/net-flex/releases/download/v1.3.3/net-flex_1.3.3_amd64.deb"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  📦 Debian / Ubuntu (.deb)
+                </a>
+              </div>
+            </div>
+          </div>
+
           <a
-            class="btn btn-primary"
-            href="https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag"
+            class="ext-release-more-link"
+            data-dl="releasesPage"
+            href="https://github.com/danlig/net-flex/releases/latest"
             target="_blank"
             rel="noopener noreferrer"
           >
-            🧩 Apri Violentmonkey sullo Store
-          </a>
-          <a
-            id="ext-userscript-install"
-            class="btn"
-            href="/extension/net-flex-companion.user.js"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            ⚡ Installa script (.user.js)
+            Vedi tutte le release su GitHub →
           </a>
         </div>
-
-        <ol class="ext-guide-steps">
-          <li>Installa <strong>Violentmonkey</strong> dal Chrome Web Store (o su Firefox / Edge / Violentmonkey Android).</li>
-          <li>Clicca <strong>Installa script (.user.js)</strong> qui sopra per aggiungerlo in 1 clic, <em>oppure</em> apri la dashboard di Violentmonkey → <strong>+ Nuovo</strong> e incolla il codice JS qui sotto (poi salva con <code>Ctrl+S</code>).</li>
-          <li>Torna su questa scheda e <strong>ricarica la pagina</strong> (<code>F5</code> / <code>Ctrl+R</code>): Violentmonkey si inietta solo dopo il refresh.</li>
-        </ol>
-
-        <div class="ext-code-box">
-          <div class="ext-code-head">
-            <span>net-flex-companion.user.js</span>
-            <button id="btn-copy-userscript" class="btn btn-sm" type="button">📋 Copia codice JS</button>
-          </div>
-          <pre id="ext-userscript-code" class="ext-code-pre"><code>Caricamento script...</code></pre>
-        </div>
-      </div>
-
-      <!-- Opzione 2: Estensione Custom (.zip) -->
-      <div id="ext-method-custom" class="ext-method-panel hidden">
-        <div class="ext-gate-actions">
-          <a id="ext-gate-download" class="btn btn-primary" href="/extension/net-flex-extension.zip" download="net-flex-extension.zip">
-            ⬇ Scarica estensione (.zip)
-          </a>
-        </div>
-
-        <div class="ext-gate-guide">
-          <div class="ext-gate-tabs" role="tablist" aria-label="Istruzioni per browser">
-            <button type="button" class="ext-tab-btn active" data-ext-tab="chromium" role="tab" aria-selected="true">Chrome / Edge / Brave</button>
-            <button type="button" class="ext-tab-btn" data-ext-tab="firefox" role="tab" aria-selected="false">Firefox</button>
-          </div>
-
-          <ol id="ext-guide-chromium" class="ext-guide-steps">
-            <li>Scarica ed estrai il file <strong>net-flex-extension.zip</strong> in una cartella del tuo dispositivo.</li>
-            <li>Apri <code>chrome://extensions</code> (o <code>edge://extensions</code> / <code>brave://extensions</code>) e attiva la <strong>Modalità sviluppatore</strong>.</li>
-            <li>Clicca <strong>Carica estensione non pacchettizzata</strong> e seleziona la cartella estratta (contenente <code>manifest.json</code>).</li>
-            <li>Torna qui e clicca <strong>Ricontrolla</strong> per sbloccare NET-Flex.</li>
-          </ol>
-
-          <ol id="ext-guide-firefox" class="ext-guide-steps hidden">
-            <li>Scarica ed estrai il file <strong>net-flex-extension.zip</strong> in una cartella del tuo dispositivo.</li>
-            <li>Apri <code>about:debugging#/runtime/this-firefox</code> nella barra degli indirizzi.</li>
-            <li>Clicca <strong>Carica componente aggiuntivo temporaneo…</strong> e seleziona il file <code>manifest.json</code> dalla cartella estratta.</li>
-            <li>Torna qui e clicca <strong>Ricontrolla</strong> per sbloccare NET-Flex.</li>
-          </ol>
-        </div>
-      </div>
-
-      <div class="ext-gate-footer">
-        <button id="btn-ext-recheck" class="btn btn-primary" type="button">↻ Ho installato — Ricontrolla</button>
-        <p id="ext-gate-status" class="ext-gate-status" role="status" aria-live="polite"></p>
       </div>
     </div>
   </div>
