@@ -138,6 +138,12 @@ export class StreamPlayerController {
     });
 
     this.els.detachedBtn.addEventListener('click', () => this.launchDetached());
+    if (this.els.copyUrlBtn) {
+      this.els.copyUrlBtn.addEventListener('click', () => this.copyStreamUrl());
+    }
+    if (this.els.urlSelectBtn) {
+      this.els.urlSelectBtn.addEventListener('click', () => this.copyStreamUrl());
+    }
     if (this.els.vlcBtn) {
       this.els.vlcBtn.addEventListener('click', () => this.launchVlc());
     }
@@ -218,8 +224,11 @@ export class StreamPlayerController {
     this.els.titleEl.textContent = this.currentTitle;
     this.els.hostSelect.hidden = true;
     this.els.nextBtn.hidden = true;
+    if (this.els.copyUrlBtn) this.els.copyUrlBtn.hidden = true;
     if (this.els.vlcBtn) this.els.vlcBtn.hidden = true;
     if (this.els.m3uBtn) this.els.m3uBtn.hidden = true;
+    if (this.els.urlBar) this.els.urlBar.classList.add('hidden');
+    if (this.els.urlInput) this.els.urlInput.value = '';
     this.setStatus('Ricerca sorgente migliore...');
     if (!this.els.dialog.open) {
       this.els.dialog.showModal();
@@ -326,6 +335,8 @@ export class StreamPlayerController {
           ? url
           : `/api/hls/proxy?${sid ? `sid=${encodeURIComponent(sid)}&` : ''}url=${encodeURIComponent(url)}`);
     this.currentStream = { rawUrl: url, proxiedUrl, sid };
+    if (this.els.urlInput) this.els.urlInput.value = url;
+    if (this.els.copyUrlBtn) this.els.copyUrlBtn.hidden = false;
     if (this.els.vlcBtn) this.els.vlcBtn.hidden = false;
     if (this.els.m3uBtn) this.els.m3uBtn.hidden = !isIosOrIpadOs();
 
@@ -434,9 +445,62 @@ export class StreamPlayerController {
     this._playToken += 1;
     this.stopMediaOnly();
     this.currentStream = null;
+    if (this.els.copyUrlBtn) this.els.copyUrlBtn.hidden = true;
     if (this.els.vlcBtn) this.els.vlcBtn.hidden = true;
     if (this.els.m3uBtn) this.els.m3uBtn.hidden = true;
+    if (this.els.urlBar) this.els.urlBar.classList.add('hidden');
+    if (this.els.urlInput) this.els.urlInput.value = '';
     this.setStatus('');
+  }
+
+  _showUrlBar(url) {
+    if (this.els.urlInput) this.els.urlInput.value = url;
+    if (this.els.urlBar) this.els.urlBar.classList.remove('hidden');
+  }
+
+  _triggerSchemeUrl(schemeUrl) {
+    const a = document.createElement('a');
+    a.href = schemeUrl;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  async copyStreamUrl() {
+    if (!this.currentStream || !this.currentStream.rawUrl) return;
+    const url = this.currentStream.rawUrl;
+    this._showUrlBar(url);
+
+    let copied = false;
+    if (this.els.urlInput) {
+      this.els.urlInput.focus();
+      this.els.urlInput.select();
+      this.els.urlInput.setSelectionRange?.(0, url.length);
+      try {
+        copied = document.execCommand('copy');
+      } catch (_e) {}
+    }
+    if (!copied && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch (_e) {}
+    }
+
+    if (this.els.copyUrlBtn) {
+      const orig = '📋 Copia URL';
+      this.els.copyUrlBtn.textContent = copied ? '✓ Copiato!' : '📋 Mostra URL';
+      setTimeout(() => {
+        if (this.els.copyUrlBtn) this.els.copyUrlBtn.textContent = orig;
+      }, 2200);
+    }
+
+    this.setStatus(
+      copied
+        ? 'URL flusso copiato! Incollalo in VLC → Apri flusso di rete.'
+        : 'URL flusso mostrato sotto: seleziona e copia manualmente per VLC.'
+    );
   }
 
   async downloadM3uPlaylist() {
@@ -501,14 +565,16 @@ export class StreamPlayerController {
       const stripped = url.replace(/^https?:\/\//i, '');
       const intentUrl =
         `intent://${stripped}#Intent;scheme=${scheme};type=video/*;package=org.videolan.vlc;S.title=${encodeURIComponent(title)};end`;
-      this.setStatus('Apertura in VLC per Android...');
-      window.location.href = intentUrl;
+      this._showUrlBar(url);
+      this.setStatus('Apertura in VLC per Android (o copia URL sotto)...');
+      this._triggerSchemeUrl(intentUrl);
       return;
     }
 
     if (isIosOrIpadOs()) {
-      this.setStatus('Apertura in VLC per iOS/iPadOS...');
-      window.location.href = `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(url)}`;
+      this._showUrlBar(url);
+      this.setStatus('Apertura in VLC per iOS/iPadOS (o copia URL sotto)...');
+      this._triggerSchemeUrl(`vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(url)}`);
       return;
     }
 

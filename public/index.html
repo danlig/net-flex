@@ -250,10 +250,16 @@
         <label class="hidden" for="player-host-select">Sorgente</label>
         <select id="player-host-select" class="player-host-select" title="Cambia sorgente video"></select>
         <button id="btn-player-next" class="btn btn-primary btn-sm" type="button" hidden>Prossimo episodio ⏭</button>
+        <button id="btn-player-copy-url" class="btn btn-sm" type="button" title="Copia URL del flusso per VLC" hidden>📋 Copia URL</button>
         <button id="btn-player-vlc" class="btn btn-sm" type="button" title="Apri stream in VLC" hidden>▶ Apri in VLC</button>
         <button id="btn-player-m3u" class="btn btn-sm" type="button" title="Scarica playlist .m3u per VLC / nPlayer" hidden>⬇ Scarica .m3u</button>
         <button id="btn-player-detached" class="btn btn-sm" type="button">Finestra separata</button>
       </div>
+    </div>
+    <div id="player-url-bar" class="player-url-bar hidden">
+      <label class="sr-only" for="player-stream-url">URL flusso streaming</label>
+      <input id="player-stream-url" class="input-text player-url-input" type="text" readonly />
+      <button id="btn-player-url-select" class="btn btn-sm" type="button">Copia</button>
     </div>
   </dialog>
 

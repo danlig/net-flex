@@ -139,9 +139,13 @@ const els = {
   playerChannelSelect: document.getElementById('player-channel-select'),
   playerHostSelect: document.getElementById('player-host-select'),
   btnPlayerNext: document.getElementById('btn-player-next'),
+  btnPlayerCopyUrl: document.getElementById('btn-player-copy-url'),
   btnPlayerVlc: document.getElementById('btn-player-vlc'),
   btnPlayerM3u: document.getElementById('btn-player-m3u'),
   btnPlayerDetached: document.getElementById('btn-player-detached'),
+  playerUrlBar: document.getElementById('player-url-bar'),
+  playerStreamUrl: document.getElementById('player-stream-url'),
+  btnPlayerUrlSelect: document.getElementById('btn-player-url-select'),
   btnClosePlayer: document.getElementById('btn-close-player'),
 };
 
@@ -152,9 +156,13 @@ const player = new StreamPlayerController({
   statusEl: els.playerStatus,
   hostSelect: els.playerHostSelect,
   nextBtn: els.btnPlayerNext,
+  copyUrlBtn: els.btnPlayerCopyUrl,
   vlcBtn: els.btnPlayerVlc,
   m3uBtn: els.btnPlayerM3u,
   detachedBtn: els.btnPlayerDetached,
+  urlBar: els.playerUrlBar,
+  urlInput: els.playerStreamUrl,
+  urlSelectBtn: els.btnPlayerUrlSelect,
 });
 
 function formatChannelLabel(url) {
