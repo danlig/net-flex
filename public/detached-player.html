@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>NET-Flex Player</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      inline-size: 100%;
+      block-size: 100%;
+      background: #000;
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      background: #141414;
+      border-block-end: 1px solid #2a2a2a;
+    }
+    .title {
+      font-size: 14px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .actions { display: flex; gap: 8px; }
+    button {
+      background: #262626;
+      color: #fff;
+      border: 1px solid #404040;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary { background: #E50914; border-color: #E50914; }
+    .status {
+      display: none;
+      padding: 8px 16px;
+      background: #3b0d0f;
+      color: #fecaca;
+      font-size: 13px;
+    }
+    video {
+      flex: 1;
+      inline-size: 100%;
+      block-size: 100%;
+      background: #000;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div id="player-title" class="title">NET-Flex Player</div>
+    <div class="actions">
+      <button id="btn-mpv" type="button">▶ Apri in mpv</button>
+      <button id="btn-close" class="primary" type="button">✕ Chiudi</button>
+    </div>
+  </div>
+  <div id="status" class="status"></div>
+  <video id="video" controls autoplay playsinline></video>
+
+  <script src="/vendor/hls.min.js"></script>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var rawUrl = params.get('url') || '';
+      var sid = params.get('sid') || '';
+      var title = params.get('title') || 'NET-Flex Player';
+      document.title = title;
+      document.getElementById('player-title').textContent = title;
+
+      var h = window.location.hostname.toLowerCase();
+      if (h !== '127.0.0.1' && h !== 'localhost' && h !== '::1') {
+        document.getElementById('btn-mpv').style.display = 'none';
+      }
+
+      var video = document.getElementById('video');
+      var statusEl = document.getElementById('status');
+      function showStatus(msg) {
+        statusEl.style.display = msg ? 'block' : 'none';
+        statusEl.textContent = msg || '';
+      }
+
+      document.getElementById('btn-close').onclick = function () { window.close(); };
+      if (!rawUrl) { showStatus('Nessuno stream specificato.'); return; }
+
+      var proxiedUrl = rawUrl.indexOf('/api/hls/') > -1
+        ? rawUrl
+        : '/api/hls/proxy?' + (sid ? 'sid=' + encodeURIComponent(sid) + '&' : '') + 'url=' + encodeURIComponent(rawUrl);
+
+      document.getElementById('btn-mpv').onclick = function () {
+        var fullUrl = new URL(proxiedUrl, window.location.origin).toString();
+        video.pause();
+        fetch('/api/player/mpv', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: fullUrl, title: title }),
+        }).catch(function () {});
+      };
+
+      function startHls(finalUrl) {
+        if (window.Hls && window.Hls.isSupported()) {
+          var hls = new window.Hls();
+          hls.on(window.Hls.Events.ERROR, function (_ev, data) {
+            if (data && data.fatal) showStatus('Errore riproduzione. Prova "Apri in mpv".');
+          });
+          hls.loadSource(finalUrl);
+          hls.attachMedia(video);
+          hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+            showStatus('');
+            video.play().catch(function () {});
+          });
+        } else {
+          video.src = finalUrl;
+          video.play().catch(function () {});
+        }
+      }
+
+      if (/\.m3u8(\?|#|$)/i.test(rawUrl) || rawUrl.indexOf('/api/hls/') > -1) {
+        startHls(proxiedUrl);
+      } else {
+        fetch('/api/hls/probe?url=' + encodeURIComponent(rawUrl) + (sid ? '&sid=' + encodeURIComponent(sid) : ''))
+          .then(function (r) { return r.json(); })
+          .then(function (info) {
+            if (info && info.isHls) startHls(proxiedUrl);
+            else { video.src = proxiedUrl; video.play().catch(function () {}); }
+          })
+          .catch(function () { video.src = proxiedUrl; video.play().catch(function () {}); });
+      }
+    })();
+  </script>
+</body>
+</html>

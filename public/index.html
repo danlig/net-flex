@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#141414" />
+  <meta name="netflex-app" content="1" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NET-Flex" />
+  <title>NET-Flex</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="stylesheet" href="/css/app.css?v=1.3.3" />
+  <script src="/vendor/hls.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="btn-brand-home" class="brand" type="button" title="Torna alla Home" aria-label="NET-Flex Home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" width="24" height="24">
+          <path
+            d="M15 47C13 43 13 32 16 22C17 17 21 14 26 15C30 16 32 19 31 23C30 26 27 27 24 26C23 31 23 36 25 38C28 31 35 28 42 30C48 32 51 38 50 45C49 49 45 51 39 51H21C17 51 15.8 49.5 15 47Z"
+            fill="#FFFFFF"
+          />
+          <polygon points="35,36 35,45 43,40.5" fill="#E50914"/>
+          <path d="M42 18a9 9 0 0 1 8 8" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M44 13a14.5 14.5 0 0 1 10.5 10.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
+        </svg>
+      </span>
+      <span class="brand-name">NET-Flex</span>
+    </button>
+
+    <form id="search-form" class="search-bar" role="search">
+      <div class="search-input-wrap">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input
+          id="search-input"
+          class="search-input"
+          type="search"
+          placeholder="Cerca film o serie TV..."
+          autocomplete="off"
+        />
+      </div>
+      <div class="segmented" role="group" aria-label="Filtro categoria">
+        <button type="button" class="seg-btn active" data-type="all">Tutti</button>
+        <button type="button" class="seg-btn" data-type="movie">Film</button>
+        <button type="button" class="seg-btn" data-type="series">Serie</button>
+      </div>
+      <button type="submit" class="btn btn-primary">Cerca</button>
+    </form>
+
+    <div class="topbar-actions">
+      <button id="btn-install-pwa" class="btn btn-sm btn-install-pwa" type="button" hidden>Installa App</button>
+      <button id="btn-settings" class="btn btn-ghost btn-icon" type="button" title="Impostazioni" aria-label="Impostazioni">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <main class="main-content">
+      <div id="status-bar" class="status-bar hidden" role="status" aria-live="polite">
+        <span id="status-text"></span>
+        <button id="btn-status-close" class="btn btn-ghost btn-sm" type="button" aria-label="Chiudi avviso">✕</button>
+      </div>
+
+      <nav id="view-tabs" class="view-tabs" aria-label="Sezioni">
+        <button type="button" class="view-tab active" data-view="explore">Esplora</button>
+        <button type="button" class="view-tab" data-view="watchlist">La mia lista <span id="watchlist-count" class="tab-count">0</span></button>
+        <button type="button" class="view-tab" data-view="favorites">Preferiti <span id="favorites-count" class="tab-count">0</span></button>
+        <button type="button" class="view-tab" data-view="history">Cronologia <span id="history-count" class="tab-count">0</span></button>
+      </nav>
+
+      <section id="onboarding-section" class="onboarding-card hidden">
+        <h1>Benvenuto su NET-Flex</h1>
+        <p>
+          NET-Flex parte completamente vuoto. Importa un file plugin <code>.netflex.json</code> (da file locale o da URL come Pastebin) per iniziare subito a cercare e guardare film e serie TV in 1 clic.
+        </p>
+        <div class="onboarding-actions">
+          <button id="btn-onboarding-import" class="btn btn-primary" type="button">+ Importa plugin</button>
+        </div>
+      </section>
+
+      <section id="continue-section" class="hidden">
+        <div class="section-head">
+          <h2 class="section-title">Continua a guardare</h2>
+          <span class="section-meta">Riprendi da dove hai lasciato</span>
+        </div>
+        <div id="continue-row" class="continue-row"></div>
+      </section>
+
+      <section id="catalog-section" class="hidden">
+        <div class="section-head">
+          <h2 id="catalog-heading" class="section-title">In evidenza</h2>
+          <span id="catalog-meta" class="section-meta"></span>
+        </div>
+        <div id="catalog-grid" class="catalog-grid"></div>
+        <div id="catalog-loading" class="loading-state hidden" role="status" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <span id="catalog-loading-text">Ricerca e verifica degli stream disponibili...</span>
+        </div>
+        <div id="catalog-empty" class="empty-state hidden">
+          Nessun contenuto trovato. Prova con un altro titolo o cambia filtro.
+        </div>
+      </section>
+
+      <section id="history-section" class="hidden">
+        <div class="section-head">
+          <h2 class="section-title">Cronologia streaming</h2>
+          <span id="history-meta" class="section-meta"></span>
+        </div>
+        <div id="history-list" class="history-list"></div>
+        <div id="history-empty" class="empty-state hidden">
+          Non hai ancora guardato nessuno streaming.
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings & Plugins Dialog -->
+  <dialog id="dialog-settings" class="modal-lg" closedby="any">
+    <div class="modal-head">
+      <h2>Impostazioni</h2>
+      <button id="btn-close-settings" class="btn btn-ghost btn-icon" type="button" aria-label="Chiudi">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="plugin-import-box">
+        <h3 class="sidebar-title">Importa plugin (.netflex.json)</h3>
+        <form id="form-import-plugin-url" class="plugin-url-row">
+          <label class="sr-only" for="input-plugin-url">URL plugin</label>
+          <input
+            id="input-plugin-url"
+            class="input-text"
+            type="url"
+            placeholder="https://pastebin.com/raw/... oppure URL diretto .netflex.json"
+            required
+          />
+          <button type="submit" class="btn btn-primary">Importa da URL</button>
+        </form>
+        <div class="plugin-file-row">
+          <button id="btn-choose-plugin-file" class="btn" type="button">Carica file locale (.netflex.json)</button>
+          <input id="input-import-plugin-file" type="file" accept=".json,application/json" class="sr-only" />
+          <span id="plugin-import-feedback" class="section-meta" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <div>
+        <h3 class="sidebar-title">Plugin installati (<span id="plugins-count">0</span>)</h3>
+        <div id="plugin-list" class="plugin-list"></div>
+      </div>
+
+      <details id="settings-channels-details" class="settings-channels">
+        <summary id="settings-channels-summary">Canali attivi (0)</summary>
+        <ul id="settings-channel-list" class="settings-channel-list"></ul>
+      </details>
+
+      <div id="local-backup-section" class="local-backup-box" hidden>
+        <h3 class="sidebar-title">Database locale &amp; Backup</h3>
+        <p class="section-meta">
+          I plugin, la cronologia e le liste sono salvati localmente nel browser. Esporta o ripristina un backup JSON in qualsiasi momento.
+        </p>
+        <div class="local-backup-actions">
+          <button id="btn-export-backup" class="btn btn-sm" type="button">Esporta backup (.json)</button>
+          <button id="btn-import-backup" class="btn btn-sm" type="button">Importa backup (.json)</button>
+          <input id="input-import-backup" type="file" accept=".json,application/json" class="sr-only" />
+        </div>
+        <span id="backup-feedback" class="section-meta" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Series Detail Dialog -->
+  <dialog id="dialog-detail" class="modal-detail" closedby="any">
+    <div class="modal-head">
+      <h2 id="detail-title">Serie TV</h2>
+      <button id="btn-close-detail" class="btn btn-ghost btn-icon" type="button" aria-label="Chiudi">✕</button>
+    </div>
+    <div class="modal-body detail-body">
+      <div class="detail-hero">
+        <div id="detail-poster-wrap" class="detail-poster"></div>
+        <div class="detail-hero-info">
+          <h3 id="detail-hero-title" class="detail-hero-title"></h3>
+          <p id="detail-hero-meta" class="detail-hero-meta"></p>
+          <div class="detail-hero-actions">
+            <button id="btn-detail-watchlist" class="btn btn-sm" type="button">+ La mia lista</button>
+            <button id="btn-detail-favorite" class="btn btn-sm" type="button">♡ Preferito</button>
+            <span id="detail-channel-badge" class="channel-badge"></span>
+            <label class="sr-only" for="detail-channel-select">Canale serie</label>
+            <select id="detail-channel-select" class="player-host-select" title="Cambia canale" hidden></select>
+          </div>
+        </div>
+      </div>
+      <div id="detail-seasons" class="seasons-tabs"></div>
+      <div id="detail-episodes" class="episodes-grid"></div>
+    </div>
+  </dialog>
+
+  <!-- Player Dialog -->
+  <dialog id="dialog-player" class="modal-player" closedby="any">
+    <div class="modal-head">
+      <h2 id="player-title">Riproduzione</h2>
+      <button id="btn-close-player" class="btn btn-ghost btn-icon" type="button" aria-label="Chiudi player">✕</button>
+    </div>
+    <div class="player-video-wrap">
+      <video id="player-video" controls playsinline preload="metadata"></video>
+    </div>
+    <div class="player-toolbar">
+      <span id="player-status" class="player-status">Pronto</span>
+      <div class="player-controls">
+        <span id="player-channel-badge" class="channel-badge"></span>
+        <label class="sr-only" for="player-channel-select">Canale player</label>
+        <select id="player-channel-select" class="player-host-select" title="Cambia canale" hidden></select>
+        <label class="hidden" for="player-host-select">Sorgente</label>
+        <select id="player-host-select" class="player-host-select" title="Cambia sorgente video"></select>
+        <button id="btn-player-next" class="btn btn-primary btn-sm" type="button" hidden>Prossimo episodio ⏭</button>
+        <button id="btn-player-detached" class="btn btn-sm" type="button">Finestra separata</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Mandatory First-Entry Disclaimer Gate -->
+  <div id="disclaimer-gate" class="ext-gate hidden" role="dialog" aria-modal="true" aria-labelledby="disclaimer-title">
+    <div class="ext-gate-card">
+      <span class="ext-gate-badge">Avviso Legale • Responsabilità Utente</span>
+      <h1 id="disclaimer-title" class="ext-gate-title">Disclaimer e Termini d'Uso</h1>
+      <p class="ext-gate-desc">
+        Prima di accedere a <strong>NET-Flex</strong>, leggi e accetta le seguenti condizioni:
+      </p>
+
+      <ul class="disclaimer-list">
+        <li>
+          <strong>Client vuoto e provider-agnostic:</strong> NET-Flex non fornisce, non ospita, non indicizza e non distribuisce alcun film, serie TV, canale o link di streaming.
+        </li>
+        <li>
+          <strong>Zero operazioni lato backend:</strong> il server espone esclusivamente i file statici del frontend; non effettua richieste verso canali o piattaforme di hosting e non raccoglie né memorizza alcun dato dell'utente.
+        </li>
+        <li>
+          <strong>Esecuzione 100% locale:</strong> il salvataggio dei plugin e della cronologia (IndexedDB), il parsing dei canali e la riproduzione degli stream avvengono esclusivamente in locale sulla macchina dell'utente.
+        </li>
+        <li>
+          <strong>Responsabilità esclusiva dell'utente:</strong> ogni responsabilità legale, civile e penale relativa ai plugin, ai canali e alle sorgenti inserite o riprodotte ricade esclusivamente sull'utente finale, che si impegna a utilizzare il software solo con fonti legittime e nel rispetto delle leggi vigenti nel proprio Paese.
+        </li>
+      </ul>
+
+      <label class="disclaimer-check">
+        <input id="disclaimer-checkbox" type="checkbox" />
+        <span>
+          Ho letto e compreso: confermo che tutto avviene in locale e mi assumo la piena responsabilità dei plugin e dei canali che inserisco.
+        </span>
+      </label>
+
+      <div class="ext-gate-footer">
+        <button id="btn-disclaimer-accept" class="btn btn-primary" type="button" disabled>
+          Accetta e continua
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mandatory Extension Gate (Hosting Mode) -->
+  <div id="extension-gate" class="ext-gate hidden" role="dialog" aria-modal="true" aria-labelledby="ext-gate-title">
+    <div class="ext-gate-card">
+      <span class="ext-gate-badge">Modalità Hosting • Zero Backend</span>
+      <h1 id="ext-gate-title" class="ext-gate-title">Estensione Browser Richiesta</h1>
+      <p id="ext-gate-desc" class="ext-gate-desc">
+        In questa modalità NET-Flex funziona interamente nel tuo browser con database locale: il server non effettua alcuna chiamata o proxy. Scegli uno dei <strong>2 metodi</strong> qui sotto per continuare:
+      </p>
+
+      <div class="ext-method-tabs" role="tablist" aria-label="Metodo di collegamento">
+        <button type="button" class="ext-method-btn active" data-ext-method="violentmonkey" role="tab" aria-selected="true">
+          1. Violentmonkey (Chrome Web Store)
+        </button>
+        <button type="button" class="ext-method-btn" data-ext-method="custom" role="tab" aria-selected="false">
+          2. Estensione Custom (.zip)
+        </button>
+      </div>
+
+      <!-- Opzione 1: Violentmonkey -->
+      <div id="ext-method-violentmonkey" class="ext-method-panel">
+        <div class="ext-gate-actions">
+          <a
+            class="btn btn-primary"
+            href="https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            🧩 Apri Violentmonkey sullo Store
+          </a>
+          <a
+            id="ext-userscript-install"
+            class="btn"
+            href="/extension/net-flex-companion.user.js"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            ⚡ Installa script (.user.js)
+          </a>
+        </div>
+
+        <ol class="ext-guide-steps">
+          <li>Installa <strong>Violentmonkey</strong> dal Chrome Web Store (o su Firefox / Edge / Violentmonkey Android).</li>
+          <li>Clicca <strong>Installa script (.user.js)</strong> qui sopra per aggiungerlo in 1 clic, <em>oppure</em> apri la dashboard di Violentmonkey → <strong>+ Nuovo</strong> e incolla il codice JS qui sotto (poi salva con <code>Ctrl+S</code>).</li>
+          <li>Torna su questa scheda e <strong>ricarica la pagina</strong> (<code>F5</code> / <code>Ctrl+R</code>): Violentmonkey si inietta solo dopo il refresh.</li>
+        </ol>
+
+        <div class="ext-code-box">
+          <div class="ext-code-head">
+            <span>net-flex-companion.user.js</span>
+            <button id="btn-copy-userscript" class="btn btn-sm" type="button">📋 Copia codice JS</button>
+          </div>
+          <pre id="ext-userscript-code" class="ext-code-pre"><code>Caricamento script...</code></pre>
+        </div>
+      </div>
+
+      <!-- Opzione 2: Estensione Custom (.zip) -->
+      <div id="ext-method-custom" class="ext-method-panel hidden">
+        <div class="ext-gate-actions">
+          <a id="ext-gate-download" class="btn btn-primary" href="/extension/net-flex-extension.zip" download="net-flex-extension.zip">
+            ⬇ Scarica estensione (.zip)
+          </a>
+        </div>
+
+        <div class="ext-gate-guide">
+          <div class="ext-gate-tabs" role="tablist" aria-label="Istruzioni per browser">
+            <button type="button" class="ext-tab-btn active" data-ext-tab="chromium" role="tab" aria-selected="true">Chrome / Edge / Brave</button>
+            <button type="button" class="ext-tab-btn" data-ext-tab="firefox" role="tab" aria-selected="false">Firefox</button>
+          </div>
+
+          <ol id="ext-guide-chromium" class="ext-guide-steps">
+            <li>Scarica ed estrai il file <strong>net-flex-extension.zip</strong> in una cartella del tuo dispositivo.</li>
+            <li>Apri <code>chrome://extensions</code> (o <code>edge://extensions</code> / <code>brave://extensions</code>) e attiva la <strong>Modalità sviluppatore</strong>.</li>
+            <li>Clicca <strong>Carica estensione non pacchettizzata</strong> e seleziona la cartella estratta (contenente <code>manifest.json</code>).</li>
+            <li>Torna qui e clicca <strong>Ricontrolla</strong> per sbloccare NET-Flex.</li>
+          </ol>
+
+          <ol id="ext-guide-firefox" class="ext-guide-steps hidden">
+            <li>Scarica ed estrai il file <strong>net-flex-extension.zip</strong> in una cartella del tuo dispositivo.</li>
+            <li>Apri <code>about:debugging#/runtime/this-firefox</code> nella barra degli indirizzi.</li>
+            <li>Clicca <strong>Carica componente aggiuntivo temporaneo…</strong> e seleziona il file <code>manifest.json</code> dalla cartella estratta.</li>
+            <li>Torna qui e clicca <strong>Ricontrolla</strong> per sbloccare NET-Flex.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="ext-gate-footer">
+        <button id="btn-ext-recheck" class="btn btn-primary" type="button">↻ Ho installato — Ricontrolla</button>
+        <p id="ext-gate-status" class="ext-gate-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=1.3.3"></script>
+</body>
+</html>

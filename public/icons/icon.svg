@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#E50914"/>
+  <!-- Flexed bicep (fist top-left, elbow bottom-left, bicep peak right) -->
+  <path
+    d="M15 47C13 43 13 32 16 22C17 17 21 14 26 15C30 16 32 19 31 23C30 26 27 27 24 26C23 31 23 36 25 38C28 31 35 28 42 30C48 32 51 38 50 45C49 49 45 51 39 51H21C17 51 15.8 49.5 15 47Z"
+    fill="#FFFFFF"
+  />
+  <!-- Play triangle inside bicep + streaming signal arcs -->
+  <polygon points="35,36 35,45 43,40.5" fill="#E50914"/>
+  <path d="M42 18a9 9 0 0 1 8 8" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M44 13a14.5 14.5 0 0 1 10.5 10.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
+</svg>

@@ -1,0 +1,367 @@
+const path = require('path');
+const { app, BrowserWindow, Menu, dialog, nativeTheme, session, ipcMain } = require('electron');
+const { startAppServer, parseServerArgs, isAdOrTrackerUrl } = require('./server');
+const { performRequest, SimpleCookieJar } = require('./http-bridge');
+
+const PREFERRED_PORT = Number(process.env.NETFLEX_PORT || 3107);
+const EXT_VERSION = '1.0.0';
+
+let mainWindow = null;
+let serverInstance = null;
+let ipcRegistered = false;
+
+const cookieJar = new SimpleCookieJar();
+let activeHlsHeaders = {};
+
+const skipSingleLock = process.env.NETFLEX_TEST_INSTANCE === '1';
+const gotLock = skipSingleLock ? true : app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else if (!skipSingleLock) {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+function registerBridgeIpc() {
+  if (ipcRegistered) return;
+  ipcRegistered = true;
+
+  ipcMain.handle('netflex-bridge', async (_event, { action, payload = {} }) => {
+    try {
+      switch (action) {
+        case 'PING':
+          return {
+            ok: true,
+            data: {
+              version: EXT_VERSION,
+              provider: 'electron-native',
+              capabilities: ['http', 'hls-rules', 'img-rules'],
+            },
+          };
+
+        case 'HTTP_REQUEST': {
+          const url = payload && payload.url ? String(payload.url) : '';
+          if (!url || !/^https?:\/\//i.test(url)) {
+            return { ok: false, error: 'URL non valido' };
+          }
+          if (isAdOrTrackerUrl(url)) {
+            return { ok: true, data: { status: 204, headers: {}, data: '', url, blocked: true } };
+          }
+          const result = await performRequest({
+            url,
+            method: payload.method || 'GET',
+            headers: payload.headers || {},
+            body: payload.body ?? null,
+            serializer: payload.serializer || 'urlencoded',
+            cookieJar,
+          });
+          return {
+            ok: true,
+            data: {
+              status: result.status,
+              headers: result.headers,
+              data: result.data,
+              url: result.url,
+            },
+          };
+        }
+
+        case 'HLS_START':
+          activeHlsHeaders = payload && payload.headers && typeof payload.headers === 'object'
+            ? { ...payload.headers }
+            : {};
+          return { ok: true, data: { sid: 'electron', ok: true } };
+
+        case 'HLS_CLEAR':
+          activeHlsHeaders = {};
+          return { ok: true, data: { ok: true } };
+
+        case 'HLS_PROBE': {
+          const url = payload && payload.url ? String(payload.url) : '';
+          if (!url || !/^https?:\/\//i.test(url)) {
+            return { ok: true, data: { isHls: false, contentType: '', finalUrl: url } };
+          }
+          try {
+            const probeHeaders = {
+              ...activeHlsHeaders,
+              ...(payload.headers || {}),
+              Range: 'bytes=0-255',
+            };
+            const res = await performRequest({
+              url,
+              method: 'GET',
+              headers: probeHeaders,
+              timeoutMs: 10000,
+              maxBytes: 65536,
+              cookieJar,
+            });
+            const ct = String((res.headers && res.headers['content-type']) || '').toLowerCase();
+            const finalUrl = res.url || url;
+            let pathname = '';
+            try { pathname = new URL(finalUrl).pathname.toLowerCase(); } catch (_e) {}
+            const isHls =
+              ct.includes('mpegurl') ||
+              ct.includes('m3u8') ||
+              pathname.endsWith('.m3u8') ||
+              String(res.data || '').trimStart().startsWith('#EXTM3U');
+            return { ok: true, data: { isHls, contentType: ct, finalUrl } };
+          } catch (_err) {
+            return { ok: true, data: { isHls: false, contentType: '', finalUrl: url } };
+          }
+        }
+
+        case 'IMG_INIT_RULES':
+          return { ok: true, data: { ok: true } };
+
+        default:
+          return { ok: false, error: `Unknown action: ${action}` };
+      }
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : 'Electron bridge error' };
+    }
+  });
+}
+
+function configureWebViewSession(appOrigin) {
+  const appOriginLower = new URL(appOrigin).origin.toLowerCase();
+  const filter = { urls: ['http://*/*', 'https://*/*'] };
+
+  session.defaultSession.webRequest.onBeforeRequest(filter, (details, callback) => {
+    if (isAdOrTrackerUrl(details.url)) {
+      return callback({ cancel: true });
+    }
+    callback({});
+  });
+
+  session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
+    let reqOrigin = '';
+    try {
+      reqOrigin = new URL(details.url).origin.toLowerCase();
+    } catch (_e) {
+      return callback({ requestHeaders: details.requestHeaders });
+    }
+
+    if (reqOrigin === appOriginLower) {
+      return callback({ requestHeaders: details.requestHeaders });
+    }
+
+    const headers = { ...details.requestHeaders };
+    if (details.resourceType === 'image') {
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === 'referer') delete headers[k];
+      }
+      return callback({ requestHeaders: headers });
+    }
+
+    if (activeHlsHeaders && Object.keys(activeHlsHeaders).length > 0) {
+      for (const [key, val] of Object.entries(activeHlsHeaders)) {
+        if (val === undefined || val === null || val === '') continue;
+        const lower = key.toLowerCase();
+        if (lower === 'host' || lower === 'content-length') continue;
+        for (const existingKey of Object.keys(headers)) {
+          if (existingKey.toLowerCase() === lower) delete headers[existingKey];
+        }
+        headers[key] = String(val);
+      }
+    }
+
+    callback({ requestHeaders: headers });
+  });
+
+  session.defaultSession.webRequest.onHeadersReceived(filter, (details, callback) => {
+    let reqOrigin = '';
+    try {
+      reqOrigin = new URL(details.url).origin.toLowerCase();
+    } catch (_e) {
+      return callback({ responseHeaders: details.responseHeaders });
+    }
+
+    if (reqOrigin === appOriginLower) {
+      return callback({ responseHeaders: details.responseHeaders });
+    }
+
+    const responseHeaders = { ...(details.responseHeaders || {}) };
+    for (const k of Object.keys(responseHeaders)) {
+      const lower = k.toLowerCase();
+      if (
+        lower === 'access-control-allow-origin' ||
+        lower === 'access-control-allow-headers' ||
+        lower === 'access-control-allow-methods'
+      ) {
+        delete responseHeaders[k];
+      }
+    }
+    responseHeaders['Access-Control-Allow-Origin'] = ['*'];
+    responseHeaders['Access-Control-Allow-Headers'] = ['*'];
+    responseHeaders['Access-Control-Allow-Methods'] = ['GET, HEAD, OPTIONS'];
+
+    callback({ responseHeaders });
+  });
+}
+
+function buildMenu(appStartUrl) {
+  const isMac = process.platform === 'darwin';
+  const template = [
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'Navigazione',
+      submenu: [
+        {
+          label: 'Impostazioni e Plugin',
+          accelerator: 'CmdOrCtrl+,',
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents
+                .executeJavaScript('window.__netflexApp && window.__netflexApp.openSettings()')
+                .catch(() => {});
+            }
+          },
+        },
+        {
+          label: 'Cerca',
+          accelerator: 'CmdOrCtrl+F',
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents
+                .executeJavaScript('window.__netflexApp && window.__netflexApp.focusSearch()')
+                .catch(() => {});
+            }
+          },
+        },
+        {
+          label: 'Ricarica',
+          accelerator: 'CmdOrCtrl+R',
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.reloadIgnoringCache();
+            }
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'Cancella dati locali e cronologia',
+          click: async () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            const { response } = await dialog.showMessageBox(mainWindow, {
+              type: 'warning',
+              buttons: ['Annulla', 'Cancella'],
+              defaultId: 0,
+              cancelId: 0,
+              title: 'Cancella dati',
+              message: 'Vuoi cancellare tutti i plugin, canali salvati e cronologia?',
+            });
+            if (response === 1) {
+              const ses = mainWindow.webContents.session;
+              await ses.clearStorageData();
+              await ses.clearCache();
+              mainWindow.loadURL(appStartUrl);
+            }
+          },
+        },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit', label: 'Esci' },
+      ],
+    },
+    {
+      label: 'Vista',
+      submenu: [
+        { role: 'togglefullscreen', label: 'Schermo intero' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { role: 'resetZoom' },
+        { type: 'separator' },
+        { role: 'toggleDevTools', label: 'Strumenti sviluppatore' },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+async function createMainWindow() {
+  nativeTheme.themeSource = 'dark';
+  registerBridgeIpc();
+
+  const remoteHostingUrl = (process.env.NETFLEX_HOSTING_URL || '').trim();
+  let appOrigin;
+  let appStartUrl;
+
+  if (remoteHostingUrl && /^https?:\/\//i.test(remoteHostingUrl)) {
+    appOrigin = new URL(remoteHostingUrl).origin;
+    appStartUrl = remoteHostingUrl;
+  } else {
+    const { host, port, lan } = parseServerArgs();
+    serverInstance = await startAppServer(port || PREFERRED_PORT, { host });
+    if (lan && serverInstance.lanUrls && serverInstance.lanUrls.length > 0) {
+      console.log('[NET-Flex] Exposed on local network (LAN):', serverInstance.lanUrls.join(', '));
+    }
+    appOrigin = serverInstance.origin;
+    appStartUrl = `${appOrigin}/`;
+  }
+
+  configureWebViewSession(appOrigin);
+  buildMenu(appStartUrl);
+
+  mainWindow = new BrowserWindow({
+    width: 1320,
+    height: 840,
+    minWidth: 760,
+    minHeight: 540,
+    title: 'NET-Flex',
+    backgroundColor: '#141414',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'electron-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && url.startsWith(appOrigin)) {
+      return { action: 'allow' };
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  await session.defaultSession.clearCache().catch(() => {});
+  await mainWindow.loadURL(appStartUrl);
+}
+
+if (gotLock) {
+  app.whenReady().then(createMainWindow).catch((err) => {
+    console.error('[NET-Flex] Startup failed:', err);
+    app.quit();
+  });
+}
+
+app.on('window-all-closed', () => {
+  if (serverInstance && serverInstance.server) {
+    try { serverInstance.server.close(); } catch (_e) {}
+    serverInstance = null;
+  }
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createMainWindow();
+  }
+});

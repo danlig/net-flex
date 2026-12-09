@@ -1,0 +1,52 @@
+{
+  "name": "net-flex",
+  "version": "1.3.3",
+  "description": "NET-Flex: Netflix-style offline-first multiplatform PWA + Electron streaming client",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "serve": "node src/server.js",
+    "serve:lan": "node src/server.js --lan",
+    "serve:hosting": "node src/server.js --hosting",
+    "build:extension": "node src/zip-builder.js",
+    "deploy:cf": "npm run build:extension && npx wrangler deploy",
+    "test": "node --test --test-force-exit tests/netflex.test.js",
+    "test:e2e": "node tests/e2e.test.js",
+    "build:android": "bash android/build-apk.sh",
+    "build:linux": "electron-builder --linux",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.local.net-flex",
+    "productName": "NET-Flex",
+    "files": [
+      "src/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.entertainment"
+    }
+  }
+}
