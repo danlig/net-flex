@@ -10,6 +10,7 @@ import {
   extHlsProbe,
   extHlsFetch,
   extInitImgRules,
+  extOpenVlc,
 } from './ext-bridge.js';
 
 const clientStore = new ClientStore();
@@ -91,6 +92,13 @@ export function hasHlsFetchBridge() {
     ? lastExtensionInfo.capabilities
     : [];
   return caps.includes('hls-fetch') && !caps.includes('hls-rules');
+}
+
+export function hasNativeVlcBridge() {
+  const caps = (lastExtensionInfo && Array.isArray(lastExtensionInfo.capabilities))
+    ? lastExtensionInfo.capabilities
+    : [];
+  return caps.includes('open-vlc');
 }
 
 export async function checkExtension(timeoutMs = 1200) {
@@ -337,6 +345,10 @@ export const api = {
       return extHlsFetch(url, options);
     }
     throw new Error('hlsFetch available only in hosting mode');
+  },
+
+  openVlc: async ({ url, title, headers } = {}) => {
+    return extOpenVlc({ url, title, headers });
   },
 
   openDetached: (payload) => {

@@ -1,6 +1,7 @@
 package com.netflex.app;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
@@ -17,7 +18,9 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -37,6 +40,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQ = 4101;
     private static final String EXT_VERSION = "1.0.0";
+    private static final String DEFAULT_HOSTING_URL = "https://net-flex.daniele-liguori.workers.dev/";
+    private boolean usingLocalFallback = false;
 
     private static final String BRIDGE_SHIM_JS =
             "(function(){" +
@@ -153,24 +158,22 @@ public class MainActivity extends Activity {
             }
         }, "NETFlexNativeBridge");
 
-        String remoteHostingUrl = getIntent() != null ? getIntent().getStringExtra("hosting_url") : null;
+        String intentUrl = getIntent() != null ? getIntent().getStringExtra("hosting_url") : null;
         String appHost = "127.0.0.1";
         String startUrl;
 
-        if (remoteHostingUrl != null && !remoteHostingUrl.trim().isEmpty()) {
-            startUrl = remoteHostingUrl.trim();
+        if (intentUrl != null && "local".equalsIgnoreCase(intentUrl.trim())) {
+            usingLocalFallback = true;
+            startUrl = startLocalFallback();
+        } else {
+            String remoteHostingUrl = (intentUrl != null && !intentUrl.trim().isEmpty())
+                    ? intentUrl.trim()
+                    : DEFAULT_HOSTING_URL;
+            startUrl = remoteHostingUrl;
             try {
                 String h = new URI(startUrl).getHost();
                 if (h != null) appHost = h;
             } catch (Exception ignored) {
-            }
-        } else {
-            try {
-                localServer = new LocalNetFlexServer(getFilesDir(), getAssets());
-                int port = localServer.start();
-                startUrl = "http://127.0.0.1:" + port + "/";
-            } catch (Exception e) {
-                throw new RuntimeException("Unable to start NET-Flex server", e);
             }
         }
 
@@ -196,6 +199,25 @@ public class MainActivity extends Activity {
                     return false;
                 }
                 return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (!usingLocalFallback && request != null && request.isForMainFrame()) {
+                    usingLocalFallback = true;
+                    view.loadUrl(startLocalFallback());
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                super.onReceivedHttpError(view, request, errorResponse);
+                if (!usingLocalFallback && request != null && request.isForMainFrame()
+                        && errorResponse != null && errorResponse.getStatusCode() >= 500) {
+                    usingLocalFallback = true;
+                    view.loadUrl(startLocalFallback());
+                }
             }
         });
 
@@ -261,6 +283,18 @@ public class MainActivity extends Activity {
         webView.loadUrl(startUrl);
     }
 
+    private String startLocalFallback() {
+        try {
+            if (localServer == null) {
+                localServer = new LocalNetFlexServer(getFilesDir(), getAssets());
+                localServer.start();
+            }
+            return "http://127.0.0.1:" + localServer.getPort() + "/";
+        } catch (Exception e) {
+            throw new RuntimeException("Unable to start NET-Flex server", e);
+        }
+    }
+
     private void handleBridgeMessage(String reqJson) {
         String id = "";
         try {
@@ -280,6 +314,7 @@ public class MainActivity extends Activity {
                     caps.put("http");
                     caps.put("hls-fetch");
                     caps.put("img-fetch");
+                    caps.put("open-vlc");
                     data.put("capabilities", caps);
                     break;
                 }
@@ -309,6 +344,34 @@ public class MainActivity extends Activity {
                     break;
                 }
                 case "IMG_INIT_RULES": {
+                    data = new JSONObject();
+                    data.put("ok", true);
+                    break;
+                }
+                case "OPEN_VLC": {
+                    String streamUrl = payload.optString("url", "");
+                    if (streamUrl.isEmpty()) {
+                        sendBridgeError(id, "Missing stream url");
+                        return;
+                    }
+                    String streamTitle = payload.optString("title", "NET-Flex");
+                    runOnUiThread(() -> {
+                        Intent vlcIntent = new Intent(Intent.ACTION_VIEW);
+                        vlcIntent.setDataAndType(Uri.parse(streamUrl), "video/*");
+                        vlcIntent.setPackage("org.videolan.vlc");
+                        vlcIntent.putExtra("title", streamTitle);
+                        try {
+                            startActivity(vlcIntent);
+                        } catch (ActivityNotFoundException e) {
+                            Intent fallback = new Intent(Intent.ACTION_VIEW);
+                            fallback.setDataAndType(Uri.parse(streamUrl), "video/*");
+                            fallback.putExtra("title", streamTitle);
+                            try {
+                                startActivity(Intent.createChooser(fallback, "Apri stream con..."));
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    });
                     data = new JSONObject();
                     data.put("ok", true);
                     break;

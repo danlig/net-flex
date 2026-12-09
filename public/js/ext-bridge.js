@@ -112,3 +112,7 @@ export async function extHlsFetch(url, options = {}) {
 export async function extInitImgRules() {
   return sendExtMessage('IMG_INIT_RULES', {}, 5000);
 }
+
+export async function extOpenVlc({ url, title, headers } = {}) {
+  return sendExtMessage('OPEN_VLC', { url, title, headers }, 6000);
+}

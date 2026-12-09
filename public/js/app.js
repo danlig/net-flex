@@ -139,6 +139,8 @@ const els = {
   playerChannelSelect: document.getElementById('player-channel-select'),
   playerHostSelect: document.getElementById('player-host-select'),
   btnPlayerNext: document.getElementById('btn-player-next'),
+  btnPlayerVlc: document.getElementById('btn-player-vlc'),
+  btnPlayerM3u: document.getElementById('btn-player-m3u'),
   btnPlayerDetached: document.getElementById('btn-player-detached'),
   btnClosePlayer: document.getElementById('btn-close-player'),
 };
@@ -150,6 +152,8 @@ const player = new StreamPlayerController({
   statusEl: els.playerStatus,
   hostSelect: els.playerHostSelect,
   nextBtn: els.btnPlayerNext,
+  vlcBtn: els.btnPlayerVlc,
+  m3uBtn: els.btnPlayerM3u,
   detachedBtn: els.btnPlayerDetached,
 });
 

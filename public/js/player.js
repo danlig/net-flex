@@ -1,4 +1,4 @@
-import { api, isHostingMode, hasHlsFetchBridge } from './api.js';
+import { api, isHostingMode, hasHlsFetchBridge, hasNativeVlcBridge } from './api.js';
 
 function createBridgeHlsLoader() {
   return class BridgeHlsLoader {
@@ -100,6 +100,11 @@ export function loadHlsJs() {
   return hlsLibPromise;
 }
 
+function isIosOrIpadOs() {
+  const ua = navigator.userAgent || '';
+  return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+}
+
 function isLocalhostClient() {
   const h = window.location.hostname.toLowerCase();
   return h === '127.0.0.1' || h === 'localhost' || h === '::1';
@@ -133,6 +138,12 @@ export class StreamPlayerController {
     });
 
     this.els.detachedBtn.addEventListener('click', () => this.launchDetached());
+    if (this.els.vlcBtn) {
+      this.els.vlcBtn.addEventListener('click', () => this.launchVlc());
+    }
+    if (this.els.m3uBtn) {
+      this.els.m3uBtn.addEventListener('click', () => this.downloadM3uPlaylist());
+    }
     if (isHostingMode() && this.els.detachedBtn) {
       this.els.detachedBtn.hidden = true;
     }
@@ -207,6 +218,8 @@ export class StreamPlayerController {
     this.els.titleEl.textContent = this.currentTitle;
     this.els.hostSelect.hidden = true;
     this.els.nextBtn.hidden = true;
+    if (this.els.vlcBtn) this.els.vlcBtn.hidden = true;
+    if (this.els.m3uBtn) this.els.m3uBtn.hidden = true;
     this.setStatus('Ricerca sorgente migliore...');
     if (!this.els.dialog.open) {
       this.els.dialog.showModal();
@@ -313,6 +326,8 @@ export class StreamPlayerController {
           ? url
           : `/api/hls/proxy?${sid ? `sid=${encodeURIComponent(sid)}&` : ''}url=${encodeURIComponent(url)}`);
     this.currentStream = { rawUrl: url, proxiedUrl, sid };
+    if (this.els.vlcBtn) this.els.vlcBtn.hidden = false;
+    if (this.els.m3uBtn) this.els.m3uBtn.hidden = !isIosOrIpadOs();
 
     const isObviousHls = /\.m3u8(\?|#|$)/i.test(url) || url.includes('/api/hls/');
     let useHls = isObviousHls;
@@ -419,7 +434,85 @@ export class StreamPlayerController {
     this._playToken += 1;
     this.stopMediaOnly();
     this.currentStream = null;
+    if (this.els.vlcBtn) this.els.vlcBtn.hidden = true;
+    if (this.els.m3uBtn) this.els.m3uBtn.hidden = true;
     this.setStatus('');
+  }
+
+  async downloadM3uPlaylist() {
+    if (!this.currentStream || !this.currentStream.rawUrl) return;
+    this.els.video.pause();
+
+    const url = this.currentStream.rawUrl;
+    const title = this.currentTitle || 'NET-Flex';
+    const headers = this.currentHeaders || {};
+    const getHeader = (name) => {
+      for (const [k, v] of Object.entries(headers)) {
+        if (k.toLowerCase() === name && v) return String(v);
+      }
+      return '';
+    };
+    const referer = getHeader('referer');
+    const customUa = getHeader('user-agent');
+
+    const lines = ['#EXTM3U', `#EXTINF:-1,${title.replace(/[\r\n]+/g, ' ')}`];
+    if (referer) lines.push(`#EXTVLCOPT:http-referrer=${referer}`);
+    if (customUa) lines.push(`#EXTVLCOPT:http-user-agent=${customUa}`);
+    lines.push(url);
+
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'audio/x-mpegurl' });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeName = title.replace(/[^a-z0-9._-]+/gi, '_').replace(/^_+|_+$/g, '') || 'netflex-stream';
+    a.href = blobUrl;
+    a.download = `${safeName}.m3u`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+
+    try {
+      await navigator.clipboard?.writeText(url);
+    } catch (_e) {}
+    this.setStatus('Playlist .m3u scaricata (aprila con VLC / nPlayer) — URL copiato negli appunti.');
+  }
+
+  async launchVlc() {
+    if (!this.currentStream || !this.currentStream.rawUrl) return;
+    this.els.video.pause();
+
+    const url = this.currentStream.rawUrl;
+    const title = this.currentTitle || 'NET-Flex';
+    const headers = this.currentHeaders || {};
+
+    if (hasNativeVlcBridge()) {
+      try {
+        await api.openVlc({ url, title, headers });
+        this.setStatus('Avviato in VLC.');
+      } catch (err) {
+        this.setStatus(`VLC: ${err.message}`, true);
+      }
+      return;
+    }
+
+    const ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) {
+      const scheme = /^http:\/\//i.test(url) ? 'http' : 'https';
+      const stripped = url.replace(/^https?:\/\//i, '');
+      const intentUrl =
+        `intent://${stripped}#Intent;scheme=${scheme};type=video/*;package=org.videolan.vlc;S.title=${encodeURIComponent(title)};end`;
+      this.setStatus('Apertura in VLC per Android...');
+      window.location.href = intentUrl;
+      return;
+    }
+
+    if (isIosOrIpadOs()) {
+      this.setStatus('Apertura in VLC per iOS/iPadOS...');
+      window.location.href = `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(url)}`;
+      return;
+    }
+
+    await this.downloadM3uPlaylist();
   }
 
   async launchDetached() {

@@ -1,9 +1,12 @@
+const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, dialog, nativeTheme, session, ipcMain } = require('electron');
 const { startAppServer, parseServerArgs, isAdOrTrackerUrl } = require('./server');
 const { performRequest, SimpleCookieJar } = require('./http-bridge');
 
 const PREFERRED_PORT = Number(process.env.NETFLEX_PORT || 3107);
+const DEFAULT_HOSTING_URL = 'https://net-flex.daniele-liguori.workers.dev/';
 const EXT_VERSION = '1.0.0';
 
 let mainWindow = null;
@@ -41,7 +44,7 @@ function registerBridgeIpc() {
             data: {
               version: EXT_VERSION,
               provider: 'electron-native',
-              capabilities: ['http', 'hls-rules', 'img-rules'],
+              capabilities: ['http', 'hls-rules', 'img-rules', 'open-vlc'],
             },
           };
 
@@ -118,6 +121,68 @@ function registerBridgeIpc() {
 
         case 'IMG_INIT_RULES':
           return { ok: true, data: { ok: true } };
+
+        case 'OPEN_VLC': {
+          const url = payload && payload.url ? String(payload.url) : '';
+          if (!url || !/^https?:\/\//i.test(url)) {
+            return { ok: false, error: 'URL stream non valido' };
+          }
+          const title = (payload && payload.title ? String(payload.title) : 'NET-Flex').replace(/[\r\n]+/g, ' ');
+          const hdrs = (payload && payload.headers && typeof payload.headers === 'object') ? payload.headers : {};
+          const getHdr = (name) => {
+            for (const [k, v] of Object.entries(hdrs)) {
+              if (k.toLowerCase() === name && v) return String(v);
+            }
+            return '';
+          };
+          const args = [`--meta-title=${title}`];
+          const referer = getHdr('referer');
+          const ua = getHdr('user-agent');
+          if (referer) args.push(`--http-referrer=${referer}`);
+          if (ua) args.push(`--http-user-agent=${ua}`);
+          args.push(url);
+
+          const candidates = process.platform === 'darwin'
+            ? ['/Applications/VLC.app/Contents/MacOS/VLC', 'vlc']
+            : process.platform === 'win32'
+            ? [
+                'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe',
+                'C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe',
+                'vlc',
+              ]
+            : ['vlc', '/usr/bin/vlc', '/snap/bin/vlc'];
+
+          const launchCandidate = (idx) => new Promise((resolve) => {
+            if (idx >= candidates.length) {
+              resolve({ ok: false, error: 'VLC non trovato sul sistema. Installa VLC Media Player.' });
+              return;
+            }
+            const bin = candidates[idx];
+            if (path.isAbsolute(bin) && !fs.existsSync(bin)) {
+              resolve(launchCandidate(idx + 1));
+              return;
+            }
+            let settled = false;
+            const child = spawn(bin, args, { detached: true, stdio: 'ignore' });
+            child.once('error', (err) => {
+              if (settled) return;
+              settled = true;
+              if (err && err.code === 'ENOENT') {
+                resolve(launchCandidate(idx + 1));
+              } else {
+                resolve({ ok: false, error: err ? err.message : 'Errore avvio VLC' });
+              }
+            });
+            child.once('spawn', () => {
+              if (settled) return;
+              settled = true;
+              child.unref();
+              resolve({ ok: true, data: { ok: true } });
+            });
+          });
+
+          return await launchCandidate(0);
+        }
 
         default:
           return { ok: false, error: `Unknown action: ${action}` };
@@ -287,21 +352,32 @@ async function createMainWindow() {
   nativeTheme.themeSource = 'dark';
   registerBridgeIpc();
 
-  const remoteHostingUrl = (process.env.NETFLEX_HOSTING_URL || '').trim();
+  const envHostingUrl = (process.env.NETFLEX_HOSTING_URL || '').trim();
+  const forceLocal = skipSingleLock || process.env.NETFLEX_LOCAL === '1' || envHostingUrl.toLowerCase() === 'local';
+
+  async function startLocalFallback() {
+    if (!serverInstance) {
+      const { host, port, lan } = parseServerArgs();
+      serverInstance = await startAppServer(port || PREFERRED_PORT, { host });
+      if (lan && serverInstance.lanUrls && serverInstance.lanUrls.length > 0) {
+        console.log('[NET-Flex] Exposed on local network (LAN):', serverInstance.lanUrls.join(', '));
+      }
+    }
+    return {
+      origin: serverInstance.origin,
+      startUrl: `${serverInstance.origin}/`,
+    };
+  }
+
   let appOrigin;
   let appStartUrl;
 
+  const remoteHostingUrl = !forceLocal ? (envHostingUrl || DEFAULT_HOSTING_URL) : '';
   if (remoteHostingUrl && /^https?:\/\//i.test(remoteHostingUrl)) {
     appOrigin = new URL(remoteHostingUrl).origin;
     appStartUrl = remoteHostingUrl;
   } else {
-    const { host, port, lan } = parseServerArgs();
-    serverInstance = await startAppServer(port || PREFERRED_PORT, { host });
-    if (lan && serverInstance.lanUrls && serverInstance.lanUrls.length > 0) {
-      console.log('[NET-Flex] Exposed on local network (LAN):', serverInstance.lanUrls.join(', '));
-    }
-    appOrigin = serverInstance.origin;
-    appStartUrl = `${appOrigin}/`;
+    ({ origin: appOrigin, startUrl: appStartUrl } = await startLocalFallback());
   }
 
   configureWebViewSession(appOrigin);
@@ -340,7 +416,19 @@ async function createMainWindow() {
   });
 
   await session.defaultSession.clearCache().catch(() => {});
-  await mainWindow.loadURL(appStartUrl);
+  try {
+    await mainWindow.loadURL(appStartUrl);
+  } catch (err) {
+    if (!forceLocal && !serverInstance) {
+      console.warn('[NET-Flex] Remote hosting unreachable, falling back to local bundle:', err && err.message ? err.message : err);
+      ({ origin: appOrigin, startUrl: appStartUrl } = await startLocalFallback());
+      configureWebViewSession(appOrigin);
+      buildMenu(appStartUrl);
+      await mainWindow.loadURL(appStartUrl);
+    } else {
+      throw err;
+    }
+  }
 }
 
 if (gotLock) {
