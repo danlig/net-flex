@@ -149,6 +149,23 @@
           <input id="input-import-plugin-file" type="file" accept=".json,application/json" class="sr-only" />
           <span id="plugin-import-feedback" class="section-meta" role="status" aria-live="polite"></span>
         </div>
+        <details id="plugin-paste-details" class="plugin-paste-details">
+          <summary>Oppure incolla il codice JSON del plugin</summary>
+          <form id="form-import-plugin-json" class="plugin-paste-form">
+            <label class="sr-only" for="input-plugin-json">JSON plugin</label>
+            <textarea
+              id="input-plugin-json"
+              class="input-textarea"
+              rows="5"
+              spellcheck="false"
+              placeholder='Incolla qui il contenuto del file .netflex.json ({"schema": "netflex-plugin/1", ...})'
+            ></textarea>
+            <div class="plugin-paste-actions">
+              <button id="btn-paste-plugin-clipboard" class="btn btn-sm" type="button">📋 Incolla dagli appunti</button>
+              <button type="submit" class="btn btn-primary btn-sm">Importa JSON</button>
+            </div>
+          </form>
+        </details>
       </div>
 
       <div>

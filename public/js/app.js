@@ -77,6 +77,10 @@ const els = {
   inputPluginUrl: document.getElementById('input-plugin-url'),
   btnChoosePluginFile: document.getElementById('btn-choose-plugin-file'),
   inputImportPluginFile: document.getElementById('input-import-plugin-file'),
+  pluginPasteDetails: document.getElementById('plugin-paste-details'),
+  formImportPluginJson: document.getElementById('form-import-plugin-json'),
+  inputPluginJson: document.getElementById('input-plugin-json'),
+  btnPastePluginClipboard: document.getElementById('btn-paste-plugin-clipboard'),
   pluginImportFeedback: document.getElementById('plugin-import-feedback'),
   pluginList: document.getElementById('plugin-list'),
   settingsChannelsSummary: document.getElementById('settings-channels-summary'),
@@ -1429,6 +1433,44 @@ function bindEvents() {
       els.pluginImportFeedback.textContent = `Errore: ${err.message}`;
     }
   });
+
+  if (els.btnPastePluginClipboard && els.inputPluginJson) {
+    els.btnPastePluginClipboard.addEventListener('click', async () => {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+          const clip = await navigator.clipboard.readText();
+          if (clip) {
+            els.inputPluginJson.value = clip;
+            els.pluginImportFeedback.textContent = 'Contenuto incollato dagli appunti. Premi "Importa JSON".';
+            return;
+          }
+        }
+      } catch (_e) {}
+      els.inputPluginJson.focus();
+      els.pluginImportFeedback.textContent = 'Incolla manualmente il JSON nel campo qui sotto (Ctrl+V / tieni premuto → Incolla).';
+    });
+  }
+
+  if (els.formImportPluginJson && els.inputPluginJson) {
+    els.formImportPluginJson.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const raw = els.inputPluginJson.value.trim().replace(/^\uFEFF/, '');
+      if (!raw) {
+        els.pluginImportFeedback.textContent = 'Incolla prima il codice JSON del plugin.';
+        return;
+      }
+      els.pluginImportFeedback.textContent = 'Importazione JSON in corso...';
+      try {
+        const parsed = JSON.parse(raw);
+        const res = await api.importPluginFile(parsed);
+        els.inputPluginJson.value = '';
+        if (els.pluginPasteDetails) els.pluginPasteDetails.open = false;
+        await applyPluginSyncResult(res, `Plugin "${res.plugin.name}" importato.`);
+      } catch (err) {
+        els.pluginImportFeedback.textContent = `Errore: ${err.message}`;
+      }
+    });
+  }
 
   els.searchForm.addEventListener('submit', (event) => {
     event.preventDefault();

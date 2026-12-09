@@ -457,6 +457,8 @@ test('Server --hosting mode disables backend APIs, serves static files & valid e
     assert.ok(html.includes('id="disclaimer-gate"'));
     assert.ok(html.includes('id="disclaimer-checkbox"'));
     assert.ok(html.includes('id="btn-disclaimer-accept"'));
+    assert.ok(html.includes('id="form-import-plugin-json"'));
+    assert.ok(html.includes('id="input-plugin-json"'));
     assert.ok(html.includes('id="extension-gate"'));
     assert.ok(html.includes('id="usage-panel-browser"'));
     assert.ok(html.includes('id="usage-panel-android"'));
