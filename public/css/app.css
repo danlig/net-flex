@@ -2309,6 +2309,88 @@ body.ext-gate-locked {
   gap: 6px;
 }
 
+body.app-booting {
+  overflow: hidden;
+  background: #141414;
+}
+
+body.app-booting .topbar,
+body.app-booting .app-shell {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.topbar,
+.app-shell {
+  transition: opacity 0.2s ease;
+}
+
+.disclaimer-intro {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(229, 9, 20, 0.08);
+  border: 1px solid rgba(229, 9, 20, 0.28);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.disclaimer-intro code {
+  background: rgba(255, 255, 255, 0.12);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+  letter-spacing: 0.01em;
+}
+
+.auth-input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #121216;
+  color: #ffffff;
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.auth-input::placeholder {
+  color: rgba(255, 255, 255, 0.36);
+}
+
+.auth-input:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.auth-input:focus {
+  border-color: #e50914;
+  background: #16161c;
+  box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.24);
+}
+
+.auth-submit-btn {
+  margin-top: 4px;
+  height: 46px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 10px;
+}
+
 @media (max-width: 480px) {
   .ext-method-tabs {
     flex-direction: column;

@@ -29,6 +29,12 @@ let wsHandlers = {
 };
 let latestNodes = [];
 let pushVaultTimer = null;
+let lastProxyState = {
+  canProxy: false,
+  proxyRunning: false,
+  lanUrls: [],
+  lanToken: '',
+};
 
 export function getDeviceId() {
   try {
@@ -280,14 +286,34 @@ export function sendHubMessage(obj) {
 }
 
 export function reportProxyStateToHub({ canProxy, proxyRunning, lanUrls, lanToken, requesterDeviceId = '' }) {
-  return sendHubMessage({
-    type: 'proxy_state',
-    canProxy: Boolean(canProxy),
+  lastProxyState = {
+    canProxy: canProxy !== undefined ? Boolean(canProxy) : lastProxyState.canProxy,
     proxyRunning: Boolean(proxyRunning),
     lanUrls: Array.isArray(lanUrls) ? lanUrls : [],
     lanToken: lanToken || '',
+  };
+  return sendHubMessage({
+    type: 'proxy_state',
+    canProxy: lastProxyState.canProxy,
+    proxyRunning: lastProxyState.proxyRunning,
+    lanUrls: lastProxyState.lanUrls,
+    lanToken: lastProxyState.lanToken,
     requesterDeviceId,
   });
+}
+
+export async function fetchLanNodesHttp() {
+  if (!isAuthenticated()) return [];
+  try {
+    const res = await authFetchJson('/api/lan/nodes', { method: 'GET' });
+    latestNodes = Array.isArray(res && res.nodes) ? res.nodes : [];
+    if (typeof wsHandlers.onNodesUpdate === 'function') {
+      wsHandlers.onNodesUpdate(latestNodes);
+    }
+    return latestNodes;
+  } catch (_e) {
+    return latestNodes;
+  }
 }
 
 export function requestRemoteLanStart(targetDeviceId) {
@@ -313,7 +339,13 @@ export function disconnectSyncHub() {
 
 export function connectSyncHub({ canProxy = false } = {}) {
   if (!isAuthenticated()) return;
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  if (canProxy) lastProxyState.canProxy = true;
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    if (ws.readyState === WebSocket.OPEN && lastProxyState.canProxy) {
+      reportProxyStateToHub(lastProxyState);
+    }
+    return;
+  }
 
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const meta = detectDeviceMeta();
@@ -323,7 +355,7 @@ export function connectSyncHub({ canProxy = false } = {}) {
     deviceId,
     deviceName: meta.deviceName,
     platform: meta.platform,
-    canProxy: canProxy ? '1' : '0',
+    canProxy: lastProxyState.canProxy ? '1' : '0',
   });
   const wsUrl = `${proto}//${window.location.host}/ws/sync?${qs.toString()}`;
 
@@ -335,6 +367,9 @@ export function connectSyncHub({ canProxy = false } = {}) {
 
   ws.onopen = () => {
     wsBackoffMs = 1500;
+    if (lastProxyState.canProxy) {
+      reportProxyStateToHub(lastProxyState);
+    }
   };
 
   ws.onmessage = (event) => {

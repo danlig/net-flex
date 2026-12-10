@@ -28,6 +28,7 @@ import {
   setSyncHandlers,
   connectSyncHub,
   reportProxyStateToHub,
+  fetchLanNodesHttp,
   requestRemoteLanStart,
   getDeviceId,
 } from './auth-sync.js';
@@ -1350,6 +1351,9 @@ function openSettings() {
   els.pluginImportFeedback.textContent = '';
   renderPlugins();
   refreshLanProxyUi();
+  if (isAuthenticated() && hasRealtimeSyncHub()) {
+    fetchLanNodesHttp();
+  }
   els.dialogSettings.showModal();
 }
 
@@ -2326,6 +2330,7 @@ async function init() {
       setupRealtimeHubCallbacks();
       if (hasRealtimeSyncHub()) {
         connectSyncHub({ canProxy: false });
+        fetchLanNodesHttp();
       }
       try {
         const decrypted = await pullEncryptedVault();
@@ -2355,6 +2360,8 @@ async function init() {
         lanToken: lanInfo.lanToken || '',
       });
     }
+
+    document.body.classList.remove('app-booting');
 
     const [pluginsRes, historyRes, watchlistRes, favoritesRes] = await Promise.all([
       api.getPlugins(),
@@ -2387,6 +2394,7 @@ async function init() {
       await loadHomeCatalog();
     }
   } catch (err) {
+    document.body.classList.remove('app-booting');
     showStatus(`Errore inizializzazione: ${err.message}`, true);
   }
 }
