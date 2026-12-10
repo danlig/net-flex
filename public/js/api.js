@@ -11,6 +11,9 @@ import {
   extHlsFetch,
   extInitImgRules,
   extOpenVlc,
+  extLanProxyStatus,
+  extLanProxyStart,
+  extLanProxyStop,
 } from './ext-bridge.js';
 
 const clientStore = new ClientStore();
@@ -46,6 +49,11 @@ export async function initApiMode() {
     });
     if (res.ok) {
       const data = await res.json().catch(() => ({}));
+      if (data && data.mode === 'proxy') {
+        appMode = 'proxy';
+        await clientStore.init();
+        return appMode;
+      }
       if (data && data.mode === 'server') {
         appMode = 'server';
         return appMode;
@@ -77,6 +85,14 @@ export function isHostingMode() {
   return appMode === 'hosting';
 }
 
+export function isProxyMode() {
+  return appMode === 'proxy';
+}
+
+function usesLocalClientDb() {
+  return appMode === 'hosting' || appMode === 'proxy';
+}
+
 export function getHostingConfig() {
   return { ...hostingConfig };
 }
@@ -99,6 +115,13 @@ export function hasNativeVlcBridge() {
     ? lastExtensionInfo.capabilities
     : [];
   return caps.includes('open-vlc');
+}
+
+export function hasLanProxyBridge() {
+  const caps = (lastExtensionInfo && Array.isArray(lastExtensionInfo.capabilities))
+    ? lastExtensionInfo.capabilities
+    : [];
+  return caps.includes('lan-proxy');
 }
 
 export async function checkExtension(timeoutMs = 1200) {
@@ -147,7 +170,7 @@ export async function importLocalBackup(rawJson) {
 
 async function fetchAndSavePluginFromUrl(rawUrl) {
   const sourceUrl = normalizePluginUrl(String(rawUrl));
-  const resFetch = await extHttp({
+  const resFetch = await api.http({
     url: sourceUrl,
     method: 'GET',
     headers: { Accept: 'application/json, text/plain, */*' },
@@ -166,21 +189,21 @@ export const api = {
   health: () => requestJson('/api/health'),
 
   getChannels: async () => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, channels: await clientStore.getPluginChannels() };
     }
     return requestJson('/api/channels');
   },
 
   getChannelSettings: async () => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, settings: await clientStore.getChannelSettings() };
     }
     return requestJson('/api/channel-settings');
   },
 
   saveChannelSetting: async (key, value) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       await clientStore.setChannelSetting(String(key), value ?? null);
       return { ok: true };
     }
@@ -188,21 +211,21 @@ export const api = {
   },
 
   getHistory: async () => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, history: await clientStore.getHistory() };
     }
     return requestJson('/api/history');
   },
 
   saveHistory: async (entry) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, history: await clientStore.upsertHistory(entry) };
     }
     return requestJson('/api/history', { method: 'POST', body: JSON.stringify(entry) });
   },
 
   removeHistory: async (id) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       await clientStore.removeHistory(String(id));
       return { ok: true, history: await clientStore.getHistory() };
     }
@@ -210,21 +233,21 @@ export const api = {
   },
 
   getWatchlist: async () => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, watchlist: await clientStore.getWatchlist() };
     }
     return requestJson('/api/watchlist');
   },
 
   toggleWatchlist: async (entry) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, ...(await clientStore.toggleWatchlist(entry)) };
     }
     return requestJson('/api/watchlist', { method: 'POST', body: JSON.stringify(entry) });
   },
 
   removeWatchlist: async (id) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       await clientStore.removeWatchlist(String(id));
       return { ok: true, watchlist: await clientStore.getWatchlist() };
     }
@@ -232,21 +255,21 @@ export const api = {
   },
 
   getFavorites: async () => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, favorites: await clientStore.getFavorites() };
     }
     return requestJson('/api/favorites');
   },
 
   toggleFavorite: async (entry) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return { ok: true, ...(await clientStore.toggleFavorite(entry)) };
     }
     return requestJson('/api/favorites', { method: 'POST', body: JSON.stringify(entry) });
   },
 
   removeFavorite: async (id) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       await clientStore.removeFavorite(String(id));
       return { ok: true, favorites: await clientStore.getFavorites() };
     }
@@ -254,7 +277,7 @@ export const api = {
   },
 
   getPlugins: async () => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return {
         ok: true,
         plugins: await clientStore.getPlugins(),
@@ -265,7 +288,7 @@ export const api = {
   },
 
   importPluginFile: async (plugin) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       const validated = validatePluginBundle(plugin);
       const savedPlugin = { ...validated, sourceUrl: null };
       const plugins = await clientStore.upsertPlugin(savedPlugin);
@@ -276,14 +299,14 @@ export const api = {
   },
 
   importPluginUrl: async (url) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       return fetchAndSavePluginFromUrl(url);
     }
     return requestJson('/api/plugins', { method: 'POST', body: JSON.stringify({ url }) });
   },
 
   refreshPlugin: async (id) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       const existing = (await clientStore.getPlugins()).find((p) => p.id === id);
       if (!existing || !existing.sourceUrl) {
         throw new Error('Plugin senza URL remoto aggiornabile.');
@@ -294,7 +317,7 @@ export const api = {
   },
 
   removePlugin: async (id) => {
-    if (isHostingMode()) {
+    if (usesLocalClientDb()) {
       await clientStore.removePlugin(String(id));
       return {
         ok: true,
@@ -350,6 +373,10 @@ export const api = {
   openVlc: async ({ url, title, headers } = {}) => {
     return extOpenVlc({ url, title, headers });
   },
+
+  lanProxyStatus: async () => extLanProxyStatus(),
+  lanProxyStart: async () => extLanProxyStart(),
+  lanProxyStop: async () => extLanProxyStop(),
 
   openDetached: (payload) => {
     if (isHostingMode()) {

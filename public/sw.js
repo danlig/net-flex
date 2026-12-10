@@ -1,4 +1,4 @@
-const CACHE_NAME = 'net-flex-shell-v10';
+const CACHE_NAME = 'net-flex-shell-v12';
 
 const SHELL_ASSETS = [
   '/',

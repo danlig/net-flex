@@ -63,6 +63,30 @@ function getMimeType(filePath, fallback = 'application/octet-stream') {
   return MIME_TYPES[path.extname(filePath).toLowerCase()] || fallback;
 }
 
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        req.destroy();
+        return reject(new Error('Body too large'));
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (_err) {
+        reject(new Error('Invalid JSON body'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
 function sendJson(res, statusCode, obj) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -83,8 +107,21 @@ function resolveSafeFile(rootDir, relPath) {
   return null;
 }
 
-function createAppServer() {
+function createAppServer(options = {}) {
+  const proxy = Boolean(options.proxy);
   let cachedExtZip = null;
+
+  let performRequest = null;
+  let cookieJar = null;
+  let hlsProxy = null;
+
+  if (proxy) {
+    const bridge = require('./http-bridge');
+    const { HlsProxyState } = require('./hls-proxy');
+    performRequest = bridge.performRequest;
+    cookieJar = new bridge.SimpleCookieJar();
+    hlsProxy = new HlsProxyState(cookieJar);
+  }
 
   const server = http.createServer(async (req, res) => {
     const hostHeader = req.headers.host || '127.0.0.1:3107';
@@ -99,11 +136,122 @@ function createAppServer() {
         version: pkg.version || '1.3.3',
         pwa: true,
         engine: 'plugin-declarative',
-        mode: 'hosting',
-        extensionDownloadUrl: '/extension/net-flex-extension.zip',
-        userscriptUrl: '/extension/net-flex-companion.user.js',
-        minExtensionVersion: '1.0.0',
+        mode: proxy ? 'proxy' : 'hosting',
+        ...(proxy
+          ? {}
+          : {
+              extensionDownloadUrl: '/extension/net-flex-extension.zip',
+              userscriptUrl: '/extension/net-flex-companion.user.js',
+              minExtensionVersion: '1.0.0',
+            }),
       });
+    }
+
+    if (proxy) {
+      if (pathname === '/api/http' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          if (!body.url) return sendJson(res, 400, { error: 'Missing url' });
+          if (isAdOrTrackerUrl(body.url)) {
+            return sendJson(res, 200, { status: 204, headers: {}, data: '', url: body.url, blocked: true });
+          }
+          const result = await performRequest({
+            url: body.url,
+            method: body.method || 'GET',
+            headers: body.headers || {},
+            body: body.body ?? null,
+            serializer: body.serializer || 'urlencoded',
+            cookieJar,
+          });
+          return sendJson(res, 200, {
+            status: result.status,
+            headers: result.headers,
+            data: result.data,
+            url: result.url,
+          });
+        } catch (err) {
+          return sendJson(res, 502, { status: 0, data: '', error: err.message });
+        }
+      }
+
+      if (pathname === '/api/img' && req.method === 'GET') {
+        const targetUrl = parsedUrl.searchParams.get('url');
+        if (!targetUrl || !/^https?:\/\//i.test(targetUrl) || isAdOrTrackerUrl(targetUrl)) {
+          res.writeHead(404);
+          return res.end();
+        }
+        try {
+          const ref = parsedUrl.searchParams.get('referer') || new URL(targetUrl).origin + '/';
+          const result = await performRequest({
+            url: targetUrl,
+            method: 'GET',
+            headers: { Referer: ref, Accept: 'image/*,*/*;q=0.8' },
+            timeoutMs: 10000,
+            cookieJar,
+          });
+          const ct = String(result.headers['content-type'] || 'image/jpeg');
+          if (result.status !== 200 || !ct.startsWith('image/')) {
+            res.writeHead(404);
+            return res.end();
+          }
+          res.writeHead(200, {
+            'Content-Type': ct,
+            'Cache-Control': 'public, max-age=86400',
+          });
+          return res.end(result.buffer);
+        } catch (_err) {
+          res.writeHead(404);
+          return res.end();
+        }
+      }
+
+      if (pathname === '/api/hls/start' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          const sid = hlsProxy.createSession(body.headers || {});
+          return sendJson(res, 200, {
+            sid,
+            baseUrl: `${localOrigin}/api/hls/proxy?sid=${encodeURIComponent(sid)}&url=`,
+          });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      if (pathname === '/api/hls/token' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          hlsProxy.setToken(body.query || '', body.patterns || [], body.sid || null);
+          return sendJson(res, 200, { ok: true });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      if (pathname === '/api/hls/probe' && req.method === 'GET') {
+        const targetUrl = parsedUrl.searchParams.get('url');
+        const sid = parsedUrl.searchParams.get('sid');
+        if (!targetUrl) return sendJson(res, 400, { error: 'Missing url' });
+        const info = await hlsProxy.probeStream(targetUrl, sid);
+        return sendJson(res, 200, info);
+      }
+
+      if (pathname === '/api/hls/proxy' && req.method === 'GET') {
+        const targetUrl = parsedUrl.searchParams.get('url');
+        const sid = parsedUrl.searchParams.get('sid');
+        if (!targetUrl) {
+          res.writeHead(400, { 'Content-Type': 'text/plain' });
+          return res.end('Missing url');
+        }
+        if (isAdOrTrackerUrl(targetUrl)) {
+          res.writeHead(204);
+          return res.end();
+        }
+        const prefix = sid
+          ? `${localOrigin}/api/hls/proxy?sid=${encodeURIComponent(sid)}&url=`
+          : `${localOrigin}/api/hls/proxy?url=`;
+        return hlsProxy.handleProxyRequest(req, res, targetUrl, prefix, sid);
+      }
     }
 
     if (pathname === '/extension/net-flex-extension.zip' && req.method === 'GET') {
@@ -136,7 +284,7 @@ function createAppServer() {
     }
 
     if (pathname.startsWith('/api/')) {
-      return sendJson(res, 404, { ok: false, error: 'Backend API disabled (hosting-only server)' });
+      return sendJson(res, 404, { ok: false, error: 'Backend API disabled (client-side DB)' });
     }
 
     const staticFile = resolveSafeFile(PUBLIC_DIR, pathname);
@@ -156,7 +304,7 @@ function createAppServer() {
     return res.end('Not found');
   });
 
-  return { server };
+  return { server, hlsProxy };
 }
 
 function getLanUrls(port) {
@@ -175,10 +323,14 @@ function getLanUrls(port) {
 
 function parseServerArgs(argv = process.argv.slice(2), env = process.env) {
   const args = Array.isArray(argv) ? argv : [];
+  const proxy =
+    args.includes('--proxy') ||
+    env.NETFLEX_PROXY === '1';
   const lanRequested =
     args.includes('--lan') ||
     args.includes('--expose') ||
     args.includes('--hosting') ||
+    proxy ||
     env.NETFLEX_LAN === '1' ||
     env.NETFLEX_HOSTING === '1';
 
@@ -197,7 +349,7 @@ function parseServerArgs(argv = process.argv.slice(2), env = process.env) {
   const host = (lanRequested && !env.NETFLEX_HOST)
     ? '0.0.0.0'
     : (env.NETFLEX_HOST || '127.0.0.1');
-  return { host, port, lan: host === '0.0.0.0', hosting: true };
+  return { host, port, lan: host === '0.0.0.0', hosting: !proxy, proxy };
 }
 
 function startAppServer(preferredPort = 3107, options = {}) {
@@ -237,9 +389,13 @@ function startAppServer(preferredPort = 3107, options = {}) {
 }
 
 if (require.main === module) {
-  const { host, port, lan } = parseServerArgs();
-  startAppServer(port, { host }).then(({ origin, lanUrls }) => {
-    console.log(`[NET-Flex] Hosting PWA server ready at ${origin} (static frontend only, zero backend proxy/DB)`);
+  const { host, port, lan, proxy } = parseServerArgs();
+  startAppServer(port, { host, proxy }).then(({ origin, lanUrls }) => {
+    if (proxy) {
+      console.log(`[NET-Flex] Local Proxy server ready at ${origin} (HTTP/HLS/IMG proxy enabled, client-side IndexedDB)`);
+    } else {
+      console.log(`[NET-Flex] Hosting PWA server ready at ${origin} (static frontend only, zero backend proxy/DB)`);
+    }
     if (lan) {
       if (lanUrls.length > 0) {
         console.log('[NET-Flex] Exposed on local network (LAN):');

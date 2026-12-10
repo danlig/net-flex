@@ -1,4 +1,4 @@
-import { api, isHostingMode, hasHlsFetchBridge, hasNativeVlcBridge } from './api.js';
+import { api, isHostingMode, isProxyMode, hasHlsFetchBridge, hasNativeVlcBridge } from './api.js';
 
 function createBridgeHlsLoader() {
   return class BridgeHlsLoader {
@@ -218,7 +218,7 @@ export class StreamPlayerController {
     this._playToken += 1;
     this.stopMediaOnly();
     if (this.els.detachedBtn) {
-      this.els.detachedBtn.hidden = isHostingMode();
+      this.els.detachedBtn.hidden = isHostingMode() || isProxyMode();
     }
     this.currentTitle = title || 'NET-Flex';
     this.els.titleEl.textContent = this.currentTitle;
@@ -329,13 +329,18 @@ export class StreamPlayerController {
     const hosting = isHostingMode();
     const startRes = await api.hlsStart(headers).catch(() => ({ sid: '' }));
     const sid = startRes.sid || '';
-    const proxiedUrl = hosting
-      ? url
-      : (url.includes('/api/hls/')
+    const proxiedUrl = startRes && startRes.proxyPrefix
+      ? `${startRes.proxyPrefix}${encodeURIComponent(url)}`
+      : (hosting
           ? url
-          : `/api/hls/proxy?${sid ? `sid=${encodeURIComponent(sid)}&` : ''}url=${encodeURIComponent(url)}`);
-    this.currentStream = { rawUrl: url, proxiedUrl, sid };
-    if (this.els.urlInput) this.els.urlInput.value = url;
+          : (url.includes('/api/hls/')
+              ? url
+              : `/api/hls/proxy?${sid ? `sid=${encodeURIComponent(sid)}&` : ''}url=${encodeURIComponent(url)}`));
+    const externalUrl = isProxyMode()
+      ? new URL(proxiedUrl, window.location.origin).toString()
+      : url;
+    this.currentStream = { rawUrl: url, proxiedUrl, externalUrl, sid };
+    if (this.els.urlInput) this.els.urlInput.value = externalUrl;
     if (this.els.copyUrlBtn) this.els.copyUrlBtn.hidden = false;
     if (this.els.vlcBtn) this.els.vlcBtn.hidden = false;
     if (this.els.m3uBtn) this.els.m3uBtn.hidden = !isIosOrIpadOs();
@@ -469,7 +474,7 @@ export class StreamPlayerController {
 
   async copyStreamUrl() {
     if (!this.currentStream || !this.currentStream.rawUrl) return;
-    const url = this.currentStream.rawUrl;
+    const url = this.currentStream.externalUrl || this.currentStream.rawUrl;
     this._showUrlBar(url);
 
     let copied = false;
@@ -507,7 +512,7 @@ export class StreamPlayerController {
     if (!this.currentStream || !this.currentStream.rawUrl) return;
     this.els.video.pause();
 
-    const url = this.currentStream.rawUrl;
+    const url = this.currentStream.externalUrl || this.currentStream.rawUrl;
     const title = this.currentTitle || 'NET-Flex';
     const headers = this.currentHeaders || {};
     const getHeader = (name) => {
@@ -545,7 +550,7 @@ export class StreamPlayerController {
     if (!this.currentStream || !this.currentStream.rawUrl) return;
     this.els.video.pause();
 
-    const url = this.currentStream.rawUrl;
+    const url = this.currentStream.externalUrl || this.currentStream.rawUrl;
     const title = this.currentTitle || 'NET-Flex';
     const headers = this.currentHeaders || {};
 

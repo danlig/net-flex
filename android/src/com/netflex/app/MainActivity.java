@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
             "})();";
 
     private LocalNetFlexServer localServer;
+    private LocalNetFlexServer lanProxyServer;
     private WebView webView;
     private FrameLayout rootLayout;
     private View customView;
@@ -312,9 +313,10 @@ public class MainActivity extends Activity {
                     data.put("provider", "android-native");
                     JSONArray caps = new JSONArray();
                     caps.put("http");
-                    caps.put("hls-fetch");
+                    caps.put("hls-proxy");
                     caps.put("img-fetch");
                     caps.put("open-vlc");
+                    caps.put("lan-proxy");
                     data.put("capabilities", caps);
                     break;
                 }
@@ -324,13 +326,22 @@ public class MainActivity extends Activity {
                 }
                 case "HLS_START": {
                     activeHlsHeaders = jsonToStringMap(payload.optJSONObject("headers"));
+                    if (localServer != null) {
+                        localServer.setStreamHeaders(activeHlsHeaders);
+                    }
                     data = new JSONObject();
                     data.put("sid", "android");
                     data.put("ok", true);
+                    if (localServer != null && localServer.getPort() > 0) {
+                        data.put("proxyPrefix", "http://127.0.0.1:" + localServer.getPort() + "/local-stream?url=");
+                    }
                     break;
                 }
                 case "HLS_CLEAR": {
                     activeHlsHeaders = new HashMap<>();
+                    if (localServer != null) {
+                        localServer.clearStreamHeaders();
+                    }
                     data = new JSONObject();
                     data.put("ok", true);
                     break;
@@ -374,6 +385,30 @@ public class MainActivity extends Activity {
                     });
                     data = new JSONObject();
                     data.put("ok", true);
+                    break;
+                }
+                case "LAN_PROXY_STATUS": {
+                    data = buildLanProxyStatusJson();
+                    break;
+                }
+                case "LAN_PROXY_START": {
+                    synchronized (this) {
+                        if (lanProxyServer == null || !lanProxyServer.isRunning()) {
+                            lanProxyServer = new LocalNetFlexServer(getFilesDir(), getAssets(), "0.0.0.0", 3107, true);
+                            lanProxyServer.start();
+                        }
+                    }
+                    data = buildLanProxyStatusJson();
+                    break;
+                }
+                case "LAN_PROXY_STOP": {
+                    synchronized (this) {
+                        if (lanProxyServer != null) {
+                            lanProxyServer.stop();
+                            lanProxyServer = null;
+                        }
+                    }
+                    data = buildLanProxyStatusJson();
                     break;
                 }
                 default:
@@ -507,6 +542,21 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    private JSONObject buildLanProxyStatusJson() throws Exception {
+        JSONObject out = new JSONObject();
+        boolean running = lanProxyServer != null && lanProxyServer.isRunning();
+        out.put("running", running);
+        out.put("port", running ? lanProxyServer.getPort() : 0);
+        JSONArray arr = new JSONArray();
+        if (running) {
+            for (String u : lanProxyServer.getLanUrls()) {
+                arr.put(u);
+            }
+        }
+        out.put("urls", arr);
+        return out;
+    }
+
     private void sendBridgeError(String id, String errorMsg) {
         try {
             JSONObject reply = new JSONObject();
@@ -593,6 +643,10 @@ public class MainActivity extends Activity {
         if (webView != null) {
             webView.destroy();
             webView = null;
+        }
+        if (lanProxyServer != null) {
+            lanProxyServer.stop();
+            lanProxyServer = null;
         }
         if (localServer != null) {
             localServer.stop();

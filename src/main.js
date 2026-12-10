@@ -11,6 +11,7 @@ const EXT_VERSION = '1.0.0';
 
 let mainWindow = null;
 let serverInstance = null;
+let lanProxyInstance = null;
 let ipcRegistered = false;
 
 const cookieJar = new SimpleCookieJar();
@@ -44,7 +45,7 @@ function registerBridgeIpc() {
             data: {
               version: EXT_VERSION,
               provider: 'electron-native',
-              capabilities: ['http', 'hls-rules', 'img-rules', 'open-vlc'],
+              capabilities: ['http', 'hls-rules', 'img-rules', 'open-vlc', 'lan-proxy'],
             },
           };
 
@@ -182,6 +183,38 @@ function registerBridgeIpc() {
           });
 
           return await launchCandidate(0);
+        }
+
+        case 'LAN_PROXY_STATUS': {
+          if (!lanProxyInstance) {
+            return { ok: true, data: { running: false, port: 0, urls: [] } };
+          }
+          const urls = lanProxyInstance.lanUrls && lanProxyInstance.lanUrls.length > 0
+            ? lanProxyInstance.lanUrls
+            : [lanProxyInstance.origin];
+          return { ok: true, data: { running: true, port: lanProxyInstance.port, urls } };
+        }
+
+        case 'LAN_PROXY_START': {
+          if (!lanProxyInstance) {
+            const preferredLanPort = Number(process.env.NETFLEX_LAN_PROXY_PORT || (PREFERRED_PORT + 1));
+            lanProxyInstance = await startAppServer(preferredLanPort, { host: '0.0.0.0', proxy: true });
+          }
+          const urls = lanProxyInstance.lanUrls && lanProxyInstance.lanUrls.length > 0
+            ? lanProxyInstance.lanUrls
+            : [lanProxyInstance.origin];
+          return { ok: true, data: { running: true, port: lanProxyInstance.port, urls } };
+        }
+
+        case 'LAN_PROXY_STOP': {
+          if (lanProxyInstance && lanProxyInstance.server) {
+            try { lanProxyInstance.server.closeAllConnections?.(); } catch (_e) {}
+            await new Promise((resolve) => {
+              try { lanProxyInstance.server.close(() => resolve()); } catch (_e) { resolve(); }
+            });
+            lanProxyInstance = null;
+          }
+          return { ok: true, data: { running: false, port: 0, urls: [] } };
         }
 
         default:
@@ -416,6 +449,9 @@ async function createMainWindow() {
   });
 
   await session.defaultSession.clearCache().catch(() => {});
+  await session.defaultSession
+    .clearStorageData({ storages: ['serviceworkers', 'cachestorage'] })
+    .catch(() => {});
   try {
     await mainWindow.loadURL(appStartUrl);
   } catch (err) {
@@ -439,6 +475,11 @@ if (gotLock) {
 }
 
 app.on('window-all-closed', () => {
+  if (lanProxyInstance && lanProxyInstance.server) {
+    try { lanProxyInstance.server.closeAllConnections?.(); } catch (_e) {}
+    try { lanProxyInstance.server.close(); } catch (_e) {}
+    lanProxyInstance = null;
+  }
   if (serverInstance && serverInstance.server) {
     try { serverInstance.server.close(); } catch (_e) {}
     serverInstance = null;

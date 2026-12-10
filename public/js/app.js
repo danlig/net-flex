@@ -2,6 +2,8 @@ import {
   api,
   initApiMode,
   isHostingMode,
+  isProxyMode,
+  hasLanProxyBridge,
   getHostingConfig,
   checkExtension,
   onExtensionReady,
@@ -85,6 +87,12 @@ const els = {
   pluginList: document.getElementById('plugin-list'),
   settingsChannelsSummary: document.getElementById('settings-channels-summary'),
   settingsChannelList: document.getElementById('settings-channel-list'),
+
+  lanProxySection: document.getElementById('lan-proxy-section'),
+  lanProxyStatus: document.getElementById('lan-proxy-status'),
+  btnLanProxyToggle: document.getElementById('btn-lan-proxy-toggle'),
+  lanProxyUrls: document.getElementById('lan-proxy-urls'),
+  lanProxyFeedback: document.getElementById('lan-proxy-feedback'),
 
   localBackupSection: document.getElementById('local-backup-section'),
   btnExportBackup: document.getElementById('btn-export-backup'),
@@ -1281,6 +1289,7 @@ async function applyPluginSyncResult(res, message, closeOnSuccess = true) {
 function openSettings() {
   els.pluginImportFeedback.textContent = '';
   renderPlugins();
+  refreshLanProxyUi();
   els.dialogSettings.showModal();
 }
 
@@ -1317,6 +1326,30 @@ function bindEvents() {
       await deferredInstallPrompt.userChoice.catch(() => {});
       deferredInstallPrompt = null;
       els.btnInstallPwa.hidden = true;
+    });
+  }
+
+  if (els.btnLanProxyToggle) {
+    els.btnLanProxyToggle.addEventListener('click', async () => {
+      if (!hasLanProxyBridge()) return;
+      const isRunning = els.btnLanProxyToggle.dataset.running === '1';
+      els.btnLanProxyToggle.disabled = true;
+      if (els.lanProxyFeedback) {
+        els.lanProxyFeedback.textContent = isRunning ? 'Arresto Proxy LAN...' : 'Avvio Proxy LAN...';
+      }
+      try {
+        const res = isRunning ? await api.lanProxyStop() : await api.lanProxyStart();
+        renderLanProxyState(res);
+        if (els.lanProxyFeedback) {
+          els.lanProxyFeedback.textContent = res.running
+            ? 'Proxy LAN attivo! Apri uno degli indirizzi qui sopra da iPad, iPhone o altro dispositivo sulla stessa Wi-Fi.'
+            : 'Proxy LAN fermato.';
+        }
+      } catch (err) {
+        if (els.lanProxyFeedback) els.lanProxyFeedback.textContent = `Errore Proxy LAN: ${err.message}`;
+      } finally {
+        els.btnLanProxyToggle.disabled = false;
+      }
     });
   }
 
@@ -1677,6 +1710,7 @@ async function ensureHostingExtensionGate() {
       });
     });
     if (nativeRetry) {
+      await checkExtension(1000);
       setAppLockedForGate(false);
       return;
     }
@@ -1787,6 +1821,64 @@ async function ensureHostingExtensionGate() {
   });
 }
 
+function renderLanProxyState(info) {
+  if (!els.lanProxySection) return;
+  const running = Boolean(info && info.running);
+  if (els.lanProxyStatus) {
+    els.lanProxyStatus.textContent = running ? `Attivo (porta ${info.port})` : 'Spento';
+    els.lanProxyStatus.classList.toggle('active', running);
+  }
+  if (els.btnLanProxyToggle) {
+    els.btnLanProxyToggle.dataset.running = running ? '1' : '0';
+    els.btnLanProxyToggle.textContent = running ? '⏹ Ferma Proxy LAN' : '▶ Avvia Proxy LAN';
+  }
+  if (els.lanProxyUrls) {
+    els.lanProxyUrls.replaceChildren();
+    const urls = running && Array.isArray(info.urls) ? info.urls : [];
+    if (urls.length === 0) {
+      els.lanProxyUrls.classList.add('hidden');
+    } else {
+      els.lanProxyUrls.classList.remove('hidden');
+      for (const u of urls) {
+        const row = document.createElement('div');
+        row.className = 'lan-proxy-url-row';
+        const code = document.createElement('span');
+        code.className = 'lan-proxy-url-code';
+        code.textContent = u;
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn-sm';
+        copyBtn.textContent = '📋 Copia';
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard?.writeText(u);
+            copyBtn.textContent = '✓ Copiato';
+            setTimeout(() => { copyBtn.textContent = '📋 Copia'; }, 1800);
+          } catch (_e) {}
+        });
+        row.append(code, copyBtn);
+        els.lanProxyUrls.appendChild(row);
+      }
+    }
+  }
+}
+
+async function refreshLanProxyUi() {
+  if (!els.lanProxySection) return;
+  if (!hasLanProxyBridge() && (navigator.userAgent.includes('Electron') || navigator.userAgent.includes('NETFlexAndroid'))) {
+    await checkExtension(1000).catch(() => {});
+  }
+  if (!hasLanProxyBridge()) {
+    els.lanProxySection.hidden = true;
+    return;
+  }
+  els.lanProxySection.hidden = false;
+  try {
+    const info = await api.lanProxyStatus();
+    renderLanProxyState(info);
+  } catch (_e) {}
+}
+
 async function init() {
   bindEvents();
   registerServiceWorker();
@@ -1806,8 +1898,11 @@ async function init() {
     if (isHostingMode()) {
       await ensureHostingExtensionGate();
       await initExtensionImgRules();
-      if (els.localBackupSection) els.localBackupSection.hidden = false;
     }
+    if ((isHostingMode() || isProxyMode()) && els.localBackupSection) {
+      els.localBackupSection.hidden = false;
+    }
+    await refreshLanProxyUi();
 
     const [pluginsRes, historyRes, watchlistRes, favoritesRes] = await Promise.all([
       api.getPlugins(),

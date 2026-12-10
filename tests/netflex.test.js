@@ -463,6 +463,8 @@ test('Server --hosting mode disables backend APIs, serves static files & valid e
     assert.ok(html.includes('id="btn-player-m3u"'));
     assert.ok(html.includes('id="btn-player-copy-url"'));
     assert.ok(html.includes('id="player-stream-url"'));
+    assert.ok(html.includes('id="lan-proxy-section"'));
+    assert.ok(html.includes('id="btn-lan-proxy-toggle"'));
     assert.ok(html.includes('id="extension-gate"'));
     assert.ok(html.includes('id="usage-panel-browser"'));
     assert.ok(html.includes('id="usage-panel-android"'));
@@ -474,10 +476,8 @@ test('Server --hosting mode disables backend APIs, serves static files & valid e
     assert.ok(html.includes('https://chromewebstore.google.com/detail/violentmonkey/jinjaccalgkegednnccohejagnlnfdag'));
     assert.ok(html.includes('id="btn-copy-userscript"'));
 
-    // Static audit: src/server.js must never import outbound HTTP clients or backend DB
+    // Default hosting mode does not create any server-side LocalStore or use fetch()
     const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8');
-    assert.equal(serverSrc.includes('http-bridge'), false);
-    assert.equal(serverSrc.includes('hls-proxy'), false);
     assert.equal(serverSrc.includes('local-store'), false);
     assert.equal(/\brequire\(['"]https['"]\)/.test(serverSrc), false);
     assert.equal(/\bfetch\s*\(/.test(serverSrc), false);
@@ -579,4 +579,72 @@ test('Cloudflare Worker (src/worker.js) and wrangler.jsonc serve hosting-only st
   assert.equal(rootRes.status, 200);
   assert.equal(assetFetched, true);
   assert.equal(await rootRes.text(), 'asset:/');
+});
+
+test('Server --proxy mode enables HTTP/HLS proxy while keeping DB client-side', async () => {
+  const parsed = parseServerArgs(['--proxy'], {});
+  assert.equal(parsed.proxy, true);
+  assert.equal(parsed.hosting, false);
+  assert.equal(parsed.host, '0.0.0.0');
+
+  const upstream = http.createServer((req, res) => {
+    if (req.url === '/hello') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end(`ref=${req.headers.referer || ''}`);
+      return;
+    }
+    if (req.url === '/master.m3u8') {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+      res.end('#EXTM3U\n#EXTINF:6.0,\nseg0.ts\n');
+      return;
+    }
+    if (req.url === '/seg0.ts') {
+      res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+      res.end('TSDATA');
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upOrigin = `http://127.0.0.1:${upstream.address().port}`;
+
+  const app = await startAppServer(0, { host: '127.0.0.1', proxy: true });
+  try {
+    const health = await (await fetch(`${app.origin}/api/health`)).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.mode, 'proxy');
+
+    // DB remains client-side (IndexedDB)
+    const pluginsRes = await fetch(`${app.origin}/api/plugins`);
+    assert.equal(pluginsRes.status, 404);
+
+    // HTTP proxy forwards custom Referer
+    const httpRes = await (await fetch(`${app.origin}/api/http`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: `${upOrigin}/hello`, headers: { Referer: 'https://ref.test/' } }),
+    })).json();
+    assert.equal(httpRes.status, 200);
+    assert.equal(httpRes.data, 'ref=https://ref.test/');
+
+    // HLS proxy rewrites playlist and streams segment
+    const startRes = await (await fetch(`${app.origin}/api/hls/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ headers: { Referer: 'https://ref.test/' } }),
+    })).json();
+    assert.ok(startRes.sid);
+
+    const m3u8Res = await fetch(`${app.origin}/api/hls/proxy?sid=${startRes.sid}&url=${encodeURIComponent(`${upOrigin}/master.m3u8`)}`);
+    assert.equal(m3u8Res.status, 200);
+    const m3u8Text = await m3u8Res.text();
+    assert.ok(m3u8Text.includes('/api/hls/proxy?'));
+    assert.ok(m3u8Text.includes(encodeURIComponent(`${upOrigin}/seg0.ts`)));
+  } finally {
+    app.server.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    await new Promise((resolve) => app.server.close(resolve));
+    await new Promise((resolve) => upstream.close(resolve));
+  }
 });

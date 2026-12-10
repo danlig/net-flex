@@ -116,3 +116,15 @@ export async function extInitImgRules() {
 export async function extOpenVlc({ url, title, headers } = {}) {
   return sendExtMessage('OPEN_VLC', { url, title, headers }, 6000);
 }
+
+export async function extLanProxyStatus() {
+  return sendExtMessage('LAN_PROXY_STATUS', {}, 5000);
+}
+
+export async function extLanProxyStart() {
+  return sendExtMessage('LAN_PROXY_START', {}, 8000);
+}
+
+export async function extLanProxyStop() {
+  return sendExtMessage('LAN_PROXY_STOP', {}, 8000);
+}

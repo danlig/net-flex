@@ -8,6 +8,7 @@
     "serve": "node src/server.js",
     "serve:lan": "node src/server.js --lan",
     "serve:hosting": "node src/server.js --hosting",
+    "serve:proxy": "node src/server.js --proxy",
     "build:extension": "node src/zip-builder.js",
     "deploy:cf": "npm run build:extension && npx wrangler deploy",
     "test": "node --test --test-force-exit tests/netflex.test.js",

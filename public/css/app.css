@@ -1688,6 +1688,10 @@ button, a, input, select {
   gap: 10px;
 }
 
+.local-backup-box[hidden] {
+  display: none;
+}
+
 .local-backup-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2149,6 +2153,58 @@ body.ext-gate-locked {
   height: 38px;
   font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  user-select: all;
+}
+
+.lan-proxy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lan-proxy-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.lan-proxy-badge.active {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #86efac;
+}
+
+.lan-proxy-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lan-proxy-urls.hidden {
+  display: none;
+}
+
+.lan-proxy-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.lan-proxy-url-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  color: #86efac;
+  word-break: break-all;
   user-select: all;
 }
 
