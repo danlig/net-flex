@@ -1,4 +1,4 @@
-import { api, isHostingMode, isProxyMode, hasHlsFetchBridge, hasNativeVlcBridge } from './api.js';
+import { api, isHostingMode, isProxyMode, getLanToken, hasHlsFetchBridge, hasNativeVlcBridge } from './api.js';
 
 function createBridgeHlsLoader() {
   return class BridgeHlsLoader {
@@ -329,13 +329,15 @@ export class StreamPlayerController {
     const hosting = isHostingMode();
     const startRes = await api.hlsStart(headers).catch(() => ({ sid: '' }));
     const sid = startRes.sid || '';
+    const lanTok = getLanToken();
+    const ltPart = lanTok ? `lt=${encodeURIComponent(lanTok)}&` : '';
     const proxiedUrl = startRes && startRes.proxyPrefix
       ? `${startRes.proxyPrefix}${encodeURIComponent(url)}`
       : (hosting
           ? url
           : (url.includes('/api/hls/')
               ? url
-              : `/api/hls/proxy?${sid ? `sid=${encodeURIComponent(sid)}&` : ''}url=${encodeURIComponent(url)}`));
+              : `/api/hls/proxy?${sid ? `sid=${encodeURIComponent(sid)}&` : ''}${ltPart}url=${encodeURIComponent(url)}`));
     const externalUrl = isProxyMode()
       ? new URL(proxiedUrl, window.location.origin).toString()
       : url;

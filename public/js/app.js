@@ -3,6 +3,9 @@ import {
   initApiMode,
   isHostingMode,
   isProxyMode,
+  isAuthRequired,
+  hasRealtimeSyncHub,
+  getLanToken,
   hasLanProxyBridge,
   getHostingConfig,
   checkExtension,
@@ -11,6 +14,23 @@ import {
   exportLocalBackup,
   importLocalBackup,
 } from './api.js';
+import {
+  restoreAuthSession,
+  loginAccount,
+  registerAccount,
+  logoutAccount,
+  changeAccountPassword,
+  getCurrentUser,
+  isAuthenticated,
+  pullEncryptedVault,
+  pushEncryptedVaultNow,
+  adminApi,
+  setSyncHandlers,
+  connectSyncHub,
+  reportProxyStateToHub,
+  requestRemoteLanStart,
+  getDeviceId,
+} from './auth-sync.js';
 import { ProviderRegistry } from './providers/provider-interface.js';
 import { PluginEngineProvider } from './providers/plugin-provider.js';
 import { StreamPlayerController } from './player.js';
@@ -86,6 +106,41 @@ const els = {
   pluginList: document.getElementById('plugin-list'),
   settingsChannelsSummary: document.getElementById('settings-channels-summary'),
   settingsChannelList: document.getElementById('settings-channel-list'),
+
+  accountSection: document.getElementById('account-section'),
+  accountUsername: document.getElementById('account-username'),
+  accountRoleBadge: document.getElementById('account-role-badge'),
+  btnOpenAdmin: document.getElementById('btn-open-admin'),
+  btnAccountLogout: document.getElementById('btn-account-logout'),
+  formChangePassword: document.getElementById('form-change-password'),
+  inputCurrentPassword: document.getElementById('input-current-password'),
+  inputNewPassword: document.getElementById('input-new-password'),
+  changePasswordFeedback: document.getElementById('change-password-feedback'),
+
+  remoteLanSection: document.getElementById('remote-lan-section'),
+  remoteLanList: document.getElementById('remote-lan-list'),
+  remoteLanFeedback: document.getElementById('remote-lan-feedback'),
+
+  gateRemoteLanBox: document.getElementById('gate-remote-lan-box'),
+  gateRemoteLanList: document.getElementById('gate-remote-lan-list'),
+  gateRemoteLanStatus: document.getElementById('gate-remote-lan-status'),
+
+  dialogAdmin: document.getElementById('dialog-admin'),
+  btnCloseAdmin: document.getElementById('btn-close-admin'),
+  adminSummary: document.getElementById('admin-summary'),
+  btnAdminRefresh: document.getElementById('btn-admin-refresh'),
+  adminUsersList: document.getElementById('admin-users-list'),
+
+  authGate: document.getElementById('auth-gate'),
+  authTabButtons: Array.from(document.querySelectorAll('.auth-tab-btn')),
+  formAuthLogin: document.getElementById('form-auth-login'),
+  inputLoginUsername: document.getElementById('input-login-username'),
+  inputLoginPassword: document.getElementById('input-login-password'),
+  formAuthRegister: document.getElementById('form-auth-register'),
+  inputRegUsername: document.getElementById('input-reg-username'),
+  inputRegPassword: document.getElementById('input-reg-password'),
+  inputRegPassword2: document.getElementById('input-reg-password2'),
+  authGateStatus: document.getElementById('auth-gate-status'),
 
   lanProxySection: document.getElementById('lan-proxy-section'),
   lanProxyStatus: document.getElementById('lan-proxy-status'),
@@ -254,7 +309,8 @@ function proxiedImgUrl(rawUrl) {
   if (rawUrl.startsWith('/')) return rawUrl;
   if (/^https?:\/\//i.test(rawUrl)) {
     if (isHostingMode()) return rawUrl;
-    return `/api/img?url=${encodeURIComponent(rawUrl)}`;
+    const lt = getLanToken();
+    return `/api/img?${lt ? `lt=${encodeURIComponent(lt)}&` : ''}url=${encodeURIComponent(rawUrl)}`;
   }
   return '';
 }
@@ -1274,7 +1330,9 @@ async function applyPluginSyncResult(res, message, closeOnSuccess = true) {
   state.channels = res.channels || [];
   provider.setPlugins(state.plugins);
   if (hasLanProxyBridge()) {
-    api.lanProxySyncConfig(state.plugins).catch(() => {});
+    exportLocalBackup()
+      .then((b) => api.lanProxySyncConfig(state.plugins, b.state))
+      .catch(() => {});
   }
   renderPlugins();
   els.pluginImportFeedback.textContent = message;
@@ -1302,6 +1360,7 @@ function bindEvents() {
   setupDialogCompat(els.dialogSettings, els.btnCloseSettings);
   setupDialogCompat(els.dialogDetail, els.btnCloseDetail);
   setupDialogCompat(els.dialogPlayer, els.btnClosePlayer);
+  setupDialogCompat(els.dialogAdmin, els.btnCloseAdmin);
 
   els.btnStatusClose.addEventListener('click', () => showStatus(''));
   els.btnBrandHome.addEventListener('click', () => {
@@ -1320,10 +1379,22 @@ function bindEvents() {
         els.lanProxyFeedback.textContent = isRunning ? 'Arresto Proxy LAN...' : 'Avvio Proxy LAN...';
       }
       try {
-        const res = isRunning
-          ? await api.lanProxyStop()
-          : await api.lanProxyStart(state.plugins || []);
+        let res;
+        if (isRunning) {
+          res = await api.lanProxyStop();
+        } else {
+          const backup = await exportLocalBackup();
+          res = await api.lanProxyStart(state.plugins || [], backup.state);
+        }
         renderLanProxyState(res);
+        if (isAuthenticated()) {
+          reportProxyStateToHub({
+            canProxy: true,
+            proxyRunning: Boolean(res.running),
+            lanUrls: res.urls || [],
+            lanToken: res.lanToken || '',
+          });
+        }
         if (els.lanProxyFeedback) {
           els.lanProxyFeedback.textContent = res.running
             ? 'Proxy LAN attivo! I dispositivi che si collegano riceveranno automaticamente i tuoi plugin.'
@@ -1336,6 +1407,57 @@ function bindEvents() {
       }
     });
   }
+
+  if (els.btnAccountLogout) {
+    els.btnAccountLogout.addEventListener('click', async () => {
+      await logoutAccount();
+      window.location.reload();
+    });
+  }
+
+  if (els.formChangePassword) {
+    els.formChangePassword.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const curPw = els.inputCurrentPassword.value;
+      const newPw = els.inputNewPassword.value;
+      if (els.changePasswordFeedback) els.changePasswordFeedback.textContent = 'Aggiornamento e ri-cifratura vault...';
+      try {
+        const backup = await exportLocalBackup();
+        await changeAccountPassword(curPw, newPw, backup.state);
+        els.inputCurrentPassword.value = '';
+        els.inputNewPassword.value = '';
+        if (els.changePasswordFeedback) {
+          els.changePasswordFeedback.textContent = '✓ Password aggiornata e vault ri-cifrato.';
+        }
+      } catch (err) {
+        if (els.changePasswordFeedback) els.changePasswordFeedback.textContent = `Errore: ${err.message}`;
+      }
+    });
+  }
+
+  if (els.btnOpenAdmin && els.dialogAdmin) {
+    els.btnOpenAdmin.addEventListener('click', () => {
+      if (els.dialogSettings.open) els.dialogSettings.close();
+      openAdminDashboard();
+    });
+  }
+  if (els.btnAdminRefresh) {
+    els.btnAdminRefresh.addEventListener('click', () => loadAdminUsers());
+  }
+
+  els.authTabButtons.forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      const target = tabBtn.dataset.authTab;
+      els.authTabButtons.forEach((b) => {
+        const active = b === tabBtn;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (els.formAuthLogin) els.formAuthLogin.classList.toggle('hidden', target !== 'login');
+      if (els.formAuthRegister) els.formAuthRegister.classList.toggle('hidden', target !== 'register');
+      if (els.authGateStatus) els.authGateStatus.textContent = '';
+    });
+  });
 
   if (els.btnExportBackup) {
     els.btnExportBackup.addEventListener('click', async () => {
@@ -1863,6 +1985,325 @@ async function refreshLanProxyUi() {
   } catch (_e) {}
 }
 
+function formatDateTime(ts) {
+  if (!ts) return 'Mai';
+  try {
+    return new Date(ts).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+  } catch (_e) {
+    return '-';
+  }
+}
+
+async function openAdminDashboard() {
+  if (!els.dialogAdmin) return;
+  if (!els.dialogAdmin.open) els.dialogAdmin.showModal();
+  await loadAdminUsers();
+}
+
+async function loadAdminUsers() {
+  if (!els.adminUsersList) return;
+  if (els.adminSummary) els.adminSummary.textContent = 'Caricamento utenti...';
+  els.adminUsersList.replaceChildren();
+  try {
+    const res = await adminApi.listUsers();
+    const users = Array.isArray(res.users) ? res.users : [];
+    const pendingCount = users.filter((u) => u.status === 'pending').length;
+    if (els.adminSummary) {
+      els.adminSummary.textContent = `${users.length} utenti totali · ${pendingCount} in attesa di approvazione`;
+    }
+    const me = getCurrentUser();
+    for (const u of users) {
+      const card = document.createElement('div');
+      card.className = 'admin-user-card';
+
+      const head = document.createElement('div');
+      head.className = 'admin-user-head';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'admin-user-name';
+      nameEl.textContent = `${u.username}${u.role === 'admin' ? ' (Super-Admin)' : ''}`;
+      const pill = document.createElement('span');
+      pill.className = `admin-status-pill ${u.status}`;
+      pill.textContent =
+        u.status === 'approved' ? 'Approvato' : u.status === 'pending' ? 'In attesa' : 'Disabilitato';
+      head.append(nameEl, pill);
+
+      const ipsText = (u.ips && u.ips.length > 0)
+        ? u.ips.map((x) => x.ip).join(', ')
+        : (u.lastIp || 'N/D');
+      const meta = document.createElement('div');
+      meta.className = 'admin-user-meta';
+      meta.textContent =
+        `IP: ${ipsText} · Ultimo accesso: ${formatDateTime(u.lastSeenAt)} · Sessioni attive: ${u.activeSessions}`;
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-user-actions';
+
+      if (u.status !== 'approved') {
+        const approveBtn = document.createElement('button');
+        approveBtn.type = 'button';
+        approveBtn.className = 'btn btn-primary btn-sm';
+        approveBtn.textContent = '✓ Approva';
+        approveBtn.addEventListener('click', async () => {
+          await adminApi.approveUser(u.id);
+          await loadAdminUsers();
+        });
+        actions.appendChild(approveBtn);
+      }
+
+      if (!me || u.id !== me.id) {
+        if (u.status === 'approved') {
+          const disableBtn = document.createElement('button');
+          disableBtn.type = 'button';
+          disableBtn.className = 'btn btn-sm';
+          disableBtn.textContent = '⛔ Disabilita';
+          disableBtn.addEventListener('click', async () => {
+            await adminApi.disableUser(u.id);
+            await loadAdminUsers();
+          });
+          actions.appendChild(disableBtn);
+        }
+
+        const revokeBtn = document.createElement('button');
+        revokeBtn.type = 'button';
+        revokeBtn.className = 'btn btn-sm';
+        revokeBtn.textContent = '🔑 Revoca sessioni';
+        revokeBtn.addEventListener('click', async () => {
+          await adminApi.revokeSessions(u.id);
+          await loadAdminUsers();
+        });
+        actions.appendChild(revokeBtn);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-sm';
+        delBtn.textContent = '🗑️ Rimuovi';
+        delBtn.addEventListener('click', async () => {
+          if (!window.confirm(`Rimuovere definitivamente l'utente "${u.username}"?`)) return;
+          await adminApi.deleteUser(u.id);
+          await loadAdminUsers();
+        });
+        actions.appendChild(delBtn);
+      }
+
+      card.append(head, meta, actions);
+      els.adminUsersList.appendChild(card);
+    }
+  } catch (err) {
+    if (els.adminSummary) els.adminSummary.textContent = `Errore: ${err.message}`;
+  }
+}
+
+function renderRemoteLanNodes(nodes) {
+  const myId = getDeviceId();
+  const remoteHosts = (Array.isArray(nodes) ? nodes : []).filter((n) => n.deviceId !== myId);
+
+  const populateList = (container, statusEl) => {
+    if (!container) return;
+    container.replaceChildren();
+    for (const node of remoteHosts) {
+      const row = document.createElement('div');
+      row.className = 'lan-proxy-url-row';
+
+      const info = document.createElement('span');
+      info.className = 'lan-proxy-url-code';
+      const icon = node.platform === 'android' ? '📱' : '💻';
+      info.textContent = `${icon} ${node.deviceName}${node.proxyRunning ? ' (Proxy attivo)' : ' (Online)'}`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.textContent = node.proxyRunning ? '⚡ Connetti ora' : '⚡ Avvia & Connetti';
+      btn.addEventListener('click', () => {
+        btn.disabled = true;
+        if (statusEl) {
+          statusEl.classList.remove('ok');
+          statusEl.textContent = `Invio comando a ${node.deviceName}...`;
+        }
+        requestRemoteLanStart(node.deviceId);
+        setTimeout(() => { btn.disabled = false; }, 6000);
+      });
+
+      row.append(info, btn);
+      container.appendChild(row);
+    }
+  };
+
+  if (els.gateRemoteLanBox) {
+    els.gateRemoteLanBox.classList.toggle('hidden', remoteHosts.length === 0);
+    populateList(els.gateRemoteLanList, els.gateRemoteLanStatus);
+  }
+  if (els.remoteLanSection) {
+    els.remoteLanSection.hidden = remoteHosts.length === 0;
+    populateList(els.remoteLanList, els.remoteLanFeedback);
+  }
+}
+
+function renderAccountUi() {
+  const user = getCurrentUser();
+  if (!els.accountSection) return;
+  if (!user) {
+    els.accountSection.hidden = true;
+    return;
+  }
+  els.accountSection.hidden = false;
+  if (els.accountUsername) els.accountUsername.textContent = user.username;
+  if (els.accountRoleBadge) {
+    els.accountRoleBadge.textContent = user.role === 'admin' ? 'Super-Admin' : 'Utente';
+    els.accountRoleBadge.classList.toggle('active', user.role === 'admin');
+  }
+  if (els.btnOpenAdmin) els.btnOpenAdmin.hidden = user.role !== 'admin';
+}
+
+async function ensureAuthGate() {
+  if (!isAuthRequired()) return;
+  const restored = await restoreAuthSession();
+  if (restored) {
+    renderAccountUi();
+    return;
+  }
+
+  if (!els.authGate) return;
+  document.body.classList.add('ext-gate-locked');
+  if (els.topbar) els.topbar.inert = true;
+  if (els.appShell) els.appShell.inert = true;
+  els.authGate.classList.remove('hidden');
+
+  await new Promise((resolve) => {
+    const finish = () => {
+      els.authGate.classList.add('hidden');
+      document.body.classList.remove('ext-gate-locked');
+      if (els.topbar) els.topbar.inert = false;
+      if (els.appShell) els.appShell.inert = false;
+      renderAccountUi();
+      resolve();
+    };
+
+    if (els.formAuthLogin) {
+      els.formAuthLogin.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = els.inputLoginUsername.value.trim();
+        const password = els.inputLoginPassword.value;
+        if (els.authGateStatus) {
+          els.authGateStatus.classList.remove('ok');
+          els.authGateStatus.textContent = 'Accesso in corso...';
+        }
+        try {
+          await loginAccount(username, password);
+          els.inputLoginPassword.value = '';
+          finish();
+        } catch (err) {
+          if (els.authGateStatus) {
+            els.authGateStatus.classList.remove('ok');
+            els.authGateStatus.textContent = err.message;
+          }
+        }
+      });
+    }
+
+    if (els.formAuthRegister) {
+      els.formAuthRegister.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = els.inputRegUsername.value.trim();
+        const pw1 = els.inputRegPassword.value;
+        const pw2 = els.inputRegPassword2.value;
+        if (pw1 !== pw2) {
+          if (els.authGateStatus) {
+            els.authGateStatus.classList.remove('ok');
+            els.authGateStatus.textContent = 'Le due password non coincidono.';
+          }
+          return;
+        }
+        if (els.authGateStatus) {
+          els.authGateStatus.classList.remove('ok');
+          els.authGateStatus.textContent = 'Invio registrazione...';
+        }
+        try {
+          const res = await registerAccount(username, pw1);
+          els.inputRegPassword.value = '';
+          els.inputRegPassword2.value = '';
+          if (els.authGateStatus) {
+            els.authGateStatus.classList.add('ok');
+            els.authGateStatus.textContent = res.message || 'Registrazione inviata! Attendi approvazione.';
+          }
+        } catch (err) {
+          if (els.authGateStatus) {
+            els.authGateStatus.classList.remove('ok');
+            els.authGateStatus.textContent = err.message;
+          }
+        }
+      });
+    }
+  });
+}
+
+function setupRealtimeHubCallbacks() {
+  setSyncHandlers({
+    onNodesUpdate: (nodes) => {
+      renderRemoteLanNodes(nodes);
+    },
+    onCmdLanStart: async (requesterDeviceId) => {
+      if (!hasLanProxyBridge()) return;
+      try {
+        const backup = await exportLocalBackup();
+        const res = await api.lanProxyStart(state.plugins || [], backup.state);
+        renderLanProxyState(res);
+        reportProxyStateToHub({
+          canProxy: true,
+          proxyRunning: Boolean(res.running),
+          lanUrls: res.urls || [],
+          lanToken: res.lanToken || '',
+          requesterDeviceId,
+        });
+      } catch (_e) {}
+    },
+    onCmdLanStop: async () => {
+      if (!hasLanProxyBridge()) return;
+      try {
+        const res = await api.lanProxyStop();
+        renderLanProxyState(res);
+        reportProxyStateToHub({
+          canProxy: true,
+          proxyRunning: false,
+          lanUrls: [],
+          lanToken: '',
+        });
+      } catch (_e) {}
+    },
+    onLanReady: ({ lanUrls, lanToken }) => {
+      const target = Array.isArray(lanUrls) && lanUrls[0];
+      if (!target) return;
+      const dest = lanToken ? `${target}/#lan_token=${encodeURIComponent(lanToken)}` : `${target}/`;
+      if (els.gateRemoteLanStatus) {
+        els.gateRemoteLanStatus.classList.add('ok');
+        els.gateRemoteLanStatus.textContent = `Proxy LAN pronto! Apertura ${target}...`;
+      }
+      if (els.remoteLanFeedback) {
+        els.remoteLanFeedback.textContent = `Proxy LAN pronto! Apertura ${target}...`;
+      }
+      window.location.href = dest;
+    },
+    onLanError: (errMsg) => {
+      if (els.gateRemoteLanStatus) els.gateRemoteLanStatus.textContent = errMsg;
+      if (els.remoteLanFeedback) els.remoteLanFeedback.textContent = errMsg;
+    },
+    onVaultUpdated: async () => {
+      try {
+        const decrypted = await pullEncryptedVault();
+        if (!decrypted) return;
+        const restored = await importLocalBackup({ state: decrypted });
+        state.plugins = restored.plugins || [];
+        state.channels = restored.channels || [];
+        provider.setPlugins(state.plugins);
+        state.history = restored.history || [];
+        state.watchlist = restored.watchlist || [];
+        state.favorites = restored.favorites || [];
+        renderPlugins();
+        renderContinueWatching();
+      } catch (_e) {}
+    },
+  });
+}
+
 async function init() {
   bindEvents();
   registerServiceWorker();
@@ -1879,6 +2320,21 @@ async function init() {
     await ensureDisclaimerAccepted();
     await initApiMode();
     loadLatestGithubRelease();
+
+    if (isAuthRequired()) {
+      await ensureAuthGate();
+      setupRealtimeHubCallbacks();
+      if (hasRealtimeSyncHub()) {
+        connectSyncHub({ canProxy: false });
+      }
+      try {
+        const decrypted = await pullEncryptedVault();
+        if (decrypted) {
+          await importLocalBackup({ state: decrypted });
+        }
+      } catch (_e) {}
+    }
+
     if (isHostingMode()) {
       await ensureHostingExtensionGate();
       await initExtensionImgRules();
@@ -1890,6 +2346,15 @@ async function init() {
       els.localBackupSection.hidden = false;
     }
     await refreshLanProxyUi();
+    if (isAuthenticated() && hasLanProxyBridge()) {
+      const lanInfo = await api.lanProxyStatus().catch(() => ({ running: false, urls: [], lanToken: '' }));
+      reportProxyStateToHub({
+        canProxy: true,
+        proxyRunning: Boolean(lanInfo.running),
+        lanUrls: lanInfo.urls || [],
+        lanToken: lanInfo.lanToken || '',
+      });
+    }
 
     const [pluginsRes, historyRes, watchlistRes, favoritesRes] = await Promise.all([
       api.getPlugins(),
@@ -1900,12 +2365,20 @@ async function init() {
     state.plugins = pluginsRes.plugins || [];
     state.channels = pluginsRes.channels || [];
     provider.setPlugins(state.plugins);
-    if (hasLanProxyBridge() && state.plugins.length > 0) {
-      api.lanProxySyncConfig(state.plugins).catch(() => {});
-    }
     state.history = historyRes.history || [];
     state.watchlist = watchlistRes.watchlist || [];
     state.favorites = favoritesRes.favorites || [];
+
+    if (hasLanProxyBridge() && state.plugins.length > 0) {
+      exportLocalBackup()
+        .then((b) => api.lanProxySyncConfig(state.plugins, b.state))
+        .catch(() => {});
+    }
+    if (isAuthenticated() && state.plugins.length > 0) {
+      exportLocalBackup()
+        .then((b) => pushEncryptedVaultNow(b.state))
+        .catch(() => {});
+    }
 
     renderPlugins();
     renderContinueWatching();

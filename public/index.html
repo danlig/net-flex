@@ -177,6 +177,38 @@
         <ul id="settings-channel-list" class="settings-channel-list"></ul>
       </details>
 
+      <div id="account-section" class="local-backup-box" hidden>
+        <div class="lan-proxy-head">
+          <h3 class="sidebar-title">👤 Account (<span id="account-username">-</span>)</h3>
+          <span id="account-role-badge" class="lan-proxy-badge">Utente</span>
+        </div>
+        <p class="section-meta">
+          I tuoi plugin, cronologia e liste sono cifrati con la tua password (AES-256-GCM) e sincronizzati in tempo reale tra i tuoi dispositivi.
+        </p>
+        <div class="local-backup-actions">
+          <button id="btn-open-admin" class="btn btn-primary btn-sm" type="button" hidden>🛡️ Dashboard Super-Admin</button>
+          <button id="btn-account-logout" class="btn btn-sm" type="button">Esci</button>
+        </div>
+        <details id="change-password-details" class="plugin-paste-details">
+          <summary>Cambia password (ri-cifra automaticamente il vault)</summary>
+          <form id="form-change-password" class="auth-form">
+            <input id="input-current-password" class="input-text" type="password" placeholder="Password attuale" autocomplete="current-password" required />
+            <input id="input-new-password" class="input-text" type="password" placeholder="Nuova password (min. 6 caratteri)" autocomplete="new-password" minlength="6" required />
+            <button type="submit" class="btn btn-primary btn-sm">Aggiorna password</button>
+            <span id="change-password-feedback" class="section-meta" role="status" aria-live="polite"></span>
+          </form>
+        </details>
+      </div>
+
+      <div id="remote-lan-section" class="local-backup-box" hidden>
+        <h3 class="sidebar-title">⚡ Connessione LAN Automatica</h3>
+        <p class="section-meta">
+          Avvia in remoto il Proxy LAN su un tuo dispositivo online (Android/Desktop) e connettiti subito sulla rete locale.
+        </p>
+        <div id="remote-lan-list" class="lan-proxy-urls"></div>
+        <span id="remote-lan-feedback" class="section-meta" role="status" aria-live="polite"></span>
+      </div>
+
       <div id="lan-proxy-section" class="local-backup-box" hidden>
         <div class="lan-proxy-head">
           <h3 class="sidebar-title">📡 Condividi in Rete Locale (Proxy LAN)</h3>
@@ -316,6 +348,58 @@
     </div>
   </div>
 
+  <!-- Super-Admin Dashboard Dialog -->
+  <dialog id="dialog-admin" class="modal-lg" closedby="any">
+    <div class="modal-head">
+      <h2>🛡️ Dashboard Super-Admin</h2>
+      <button id="btn-close-admin" class="btn btn-ghost btn-icon" type="button" aria-label="Chiudi">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="admin-toolbar">
+        <span id="admin-summary" class="section-meta">Caricamento utenti...</span>
+        <button id="btn-admin-refresh" class="btn btn-sm" type="button">↻ Aggiorna</button>
+      </div>
+      <div id="admin-users-list" class="admin-users-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Mandatory Auth Gate (Login / Register) -->
+  <div id="auth-gate" class="ext-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="ext-gate-card auth-card">
+      <span class="ext-gate-badge">Accesso Riservato • Vault Cifrato E2E</span>
+      <h1 id="auth-gate-title" class="ext-gate-title">Accedi a NET-Flex</h1>
+      <p class="ext-gate-desc">
+        Per usare NET-Flex è necessario un account approvato dal super-admin. I tuoi plugin e la cronologia vengono cifrati con la tua password e sincronizzati automaticamente tra tutti i tuoi dispositivi.
+      </p>
+
+      <div class="ext-method-tabs" role="tablist" aria-label="Accesso o Registrazione">
+        <button type="button" class="auth-tab-btn active" data-auth-tab="login" role="tab" aria-selected="true">Accedi</button>
+        <button type="button" class="auth-tab-btn" data-auth-tab="register" role="tab" aria-selected="false">Registrati</button>
+      </div>
+
+      <form id="form-auth-login" class="auth-form">
+        <label class="sr-only" for="input-login-username">Username</label>
+        <input id="input-login-username" class="input-text" type="text" placeholder="Username" autocomplete="username" required />
+        <label class="sr-only" for="input-login-password">Password</label>
+        <input id="input-login-password" class="input-text" type="password" placeholder="Password" autocomplete="current-password" required />
+        <button id="btn-auth-login-submit" type="submit" class="btn btn-primary">Accedi</button>
+      </form>
+
+      <form id="form-auth-register" class="auth-form hidden">
+        <label class="sr-only" for="input-reg-username">Username</label>
+        <input id="input-reg-username" class="input-text" type="text" placeholder="Scegli uno username (3-32 caratteri)" autocomplete="username" minlength="3" maxlength="32" required />
+        <label class="sr-only" for="input-reg-password">Password</label>
+        <input id="input-reg-password" class="input-text" type="password" placeholder="Password (min. 6 caratteri)" autocomplete="new-password" minlength="6" required />
+        <label class="sr-only" for="input-reg-password2">Conferma Password</label>
+        <input id="input-reg-password2" class="input-text" type="password" placeholder="Conferma password" autocomplete="new-password" minlength="6" required />
+        <button id="btn-auth-register-submit" type="submit" class="btn btn-primary">Invia richiesta registrazione</button>
+        <p class="section-meta">Dopo la registrazione l'account resterà in attesa finché il super-admin non lo approverà.</p>
+      </form>
+
+      <p id="auth-gate-status" class="ext-gate-status" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
   <!-- Mandatory Usage Mode & Extension Gate (Hosting Mode) -->
   <div id="extension-gate" class="ext-gate hidden" role="dialog" aria-modal="true" aria-labelledby="ext-gate-title">
     <div class="ext-gate-card">
@@ -335,6 +419,18 @@
         <button type="button" class="usage-mode-btn" data-usage-mode="desktop" role="tab" aria-selected="false">
           💻 App Desktop
         </button>
+      </div>
+
+      <div id="gate-remote-lan-box" class="download-card hidden">
+        <div class="download-card-head">
+          <h3>⚡ Connessione LAN Automatica</h3>
+          <span class="release-version-pill">Dispositivo online</span>
+        </div>
+        <p class="ext-gate-desc">
+          Un tuo dispositivo con Proxy LAN è già connesso al tuo account! Clicca qui sotto per avviare automaticamente il Proxy LAN e aprire subito NET-Flex senza estensioni.
+        </p>
+        <div id="gate-remote-lan-list" class="lan-proxy-urls"></div>
+        <p id="gate-remote-lan-status" class="ext-gate-status" role="status" aria-live="polite"></p>
       </div>
 
       <!-- Modalità 1: Browser + Estensione -->

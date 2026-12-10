@@ -399,9 +399,11 @@ public class MainActivity extends Activity {
                 }
                 case "LAN_PROXY_START": {
                     JSONArray pluginsArr = payload.optJSONArray("plugins");
+                    JSONObject stateObj = payload.optJSONObject("state");
                     JSONObject cfgObj = new JSONObject();
                     cfgObj.put("ok", true);
                     cfgObj.put("plugins", pluginsArr != null ? pluginsArr : new JSONArray());
+                    if (stateObj != null) cfgObj.put("state", stateObj);
                     LanProxyService.setHostConfigJson(cfgObj.toString());
                     LanProxyService.startServerIfNeeded(getApplicationContext());
                     Intent svcIntent = new Intent(MainActivity.this, LanProxyService.class);
@@ -416,9 +418,11 @@ public class MainActivity extends Activity {
                 }
                 case "LAN_PROXY_SYNC_CONFIG": {
                     JSONArray pluginsArr = payload.optJSONArray("plugins");
+                    JSONObject stateObj = payload.optJSONObject("state");
                     JSONObject cfgObj = new JSONObject();
                     cfgObj.put("ok", true);
                     cfgObj.put("plugins", pluginsArr != null ? pluginsArr : new JSONArray());
+                    if (stateObj != null) cfgObj.put("state", stateObj);
                     LanProxyService.setHostConfigJson(cfgObj.toString());
                     data = new JSONObject();
                     data.put("ok", true);

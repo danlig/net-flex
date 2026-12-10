@@ -17,9 +17,19 @@ import {
   extLanProxyStop,
 } from './ext-bridge.js';
 
+import {
+  schedulePushEncryptedVault,
+  isAuthenticated,
+} from './auth-sync.js';
+
 const clientStore = new ClientStore();
+const LAN_TOKEN_SESSION_KEY = 'netflex_lan_token_v1';
 
 let appMode = 'hosting';
+let authRequired = false;
+let hasRealtimeHub = false;
+let lanTokenRequired = false;
+let activeLanToken = '';
 let hostingConfig = {
   extensionDownloadUrl: '/extension/net-flex-extension.zip',
   userscriptUrl: '/extension/net-flex-companion.user.js',
@@ -28,9 +38,45 @@ let hostingConfig = {
 let activeHlsHeaders = {};
 let lastExtensionInfo = null;
 
+function consumeLanTokenFromUrl() {
+  try {
+    const hash = window.location.hash || '';
+    const match = hash.match(/lan_token=([^&]+)/);
+    if (match && match[1]) {
+      activeLanToken = decodeURIComponent(match[1]);
+      sessionStorage.setItem(LAN_TOKEN_SESSION_KEY, activeLanToken);
+      const cleanUrl = window.location.pathname + window.location.search;
+      window.history.replaceState(null, '', cleanUrl);
+      return;
+    }
+    const saved = sessionStorage.getItem(LAN_TOKEN_SESSION_KEY);
+    if (saved) activeLanToken = saved;
+  } catch (_e) {}
+}
+
+export function getLanToken() {
+  return activeLanToken;
+}
+
+export function isAuthRequired() {
+  return authRequired;
+}
+
+export function hasRealtimeSyncHub() {
+  return hasRealtimeHub;
+}
+
+export function isLanTokenRequired() {
+  return lanTokenRequired;
+}
+
 async function requestJson(url, options = {}) {
+  const extraHeaders = {};
+  if (activeLanToken) {
+    extraHeaders['X-Lan-Token'] = activeLanToken;
+  }
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders, ...(options.headers || {}) },
     ...options,
   });
   const data = await res.json().catch(() => ({}));
@@ -40,7 +86,16 @@ async function requestJson(url, options = {}) {
   return data;
 }
 
+function triggerVaultSync() {
+  if (!isAuthenticated()) return;
+  schedulePushEncryptedVault(async () => {
+    const backup = await clientStore.exportBackup();
+    return backup.state;
+  });
+}
+
 export async function initApiMode() {
+  consumeLanTokenFromUrl();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2000);
   try {
@@ -50,6 +105,9 @@ export async function initApiMode() {
     });
     if (res.ok) {
       const data = await res.json().catch(() => ({}));
+      authRequired = Boolean(data && data.authRequired);
+      hasRealtimeHub = Boolean(data && data.hasRealtimeHub);
+      lanTokenRequired = Boolean(data && data.lanTokenRequired);
       if (data && data.mode === 'proxy') {
         appMode = 'proxy';
         await clientStore.init();
@@ -206,6 +264,7 @@ export const api = {
   saveChannelSetting: async (key, value) => {
     if (usesLocalClientDb()) {
       await clientStore.setChannelSetting(String(key), value ?? null);
+      triggerVaultSync();
       return { ok: true };
     }
     return requestJson('/api/channel-settings', { method: 'POST', body: JSON.stringify({ key, value }) });
@@ -220,7 +279,9 @@ export const api = {
 
   saveHistory: async (entry) => {
     if (usesLocalClientDb()) {
-      return { ok: true, history: await clientStore.upsertHistory(entry) };
+      const history = await clientStore.upsertHistory(entry);
+      triggerVaultSync();
+      return { ok: true, history };
     }
     return requestJson('/api/history', { method: 'POST', body: JSON.stringify(entry) });
   },
@@ -228,6 +289,7 @@ export const api = {
   removeHistory: async (id) => {
     if (usesLocalClientDb()) {
       await clientStore.removeHistory(String(id));
+      triggerVaultSync();
       return { ok: true, history: await clientStore.getHistory() };
     }
     return requestJson('/api/history', { method: 'DELETE', body: JSON.stringify({ id }) });
@@ -242,7 +304,9 @@ export const api = {
 
   toggleWatchlist: async (entry) => {
     if (usesLocalClientDb()) {
-      return { ok: true, ...(await clientStore.toggleWatchlist(entry)) };
+      const res = await clientStore.toggleWatchlist(entry);
+      triggerVaultSync();
+      return { ok: true, ...res };
     }
     return requestJson('/api/watchlist', { method: 'POST', body: JSON.stringify(entry) });
   },
@@ -250,6 +314,7 @@ export const api = {
   removeWatchlist: async (id) => {
     if (usesLocalClientDb()) {
       await clientStore.removeWatchlist(String(id));
+      triggerVaultSync();
       return { ok: true, watchlist: await clientStore.getWatchlist() };
     }
     return requestJson('/api/watchlist', { method: 'DELETE', body: JSON.stringify({ id }) });
@@ -264,7 +329,9 @@ export const api = {
 
   toggleFavorite: async (entry) => {
     if (usesLocalClientDb()) {
-      return { ok: true, ...(await clientStore.toggleFavorite(entry)) };
+      const res = await clientStore.toggleFavorite(entry);
+      triggerVaultSync();
+      return { ok: true, ...res };
     }
     return requestJson('/api/favorites', { method: 'POST', body: JSON.stringify(entry) });
   },
@@ -272,6 +339,7 @@ export const api = {
   removeFavorite: async (id) => {
     if (usesLocalClientDb()) {
       await clientStore.removeFavorite(String(id));
+      triggerVaultSync();
       return { ok: true, favorites: await clientStore.getFavorites() };
     }
     return requestJson('/api/favorites', { method: 'DELETE', body: JSON.stringify({ id }) });
@@ -294,6 +362,7 @@ export const api = {
       const savedPlugin = { ...validated, sourceUrl: null };
       const plugins = await clientStore.upsertPlugin(savedPlugin);
       const channels = await clientStore.getPluginChannels();
+      triggerVaultSync();
       return { ok: true, plugin: savedPlugin, plugins, channels };
     }
     return requestJson('/api/plugins', { method: 'POST', body: JSON.stringify({ plugin }) });
@@ -301,7 +370,9 @@ export const api = {
 
   importPluginUrl: async (url) => {
     if (usesLocalClientDb()) {
-      return fetchAndSavePluginFromUrl(url);
+      const res = await fetchAndSavePluginFromUrl(url);
+      triggerVaultSync();
+      return res;
     }
     return requestJson('/api/plugins', { method: 'POST', body: JSON.stringify({ url }) });
   },
@@ -312,7 +383,9 @@ export const api = {
       if (!existing || !existing.sourceUrl) {
         throw new Error('Plugin senza URL remoto aggiornabile.');
       }
-      return fetchAndSavePluginFromUrl(existing.sourceUrl);
+      const res = await fetchAndSavePluginFromUrl(existing.sourceUrl);
+      triggerVaultSync();
+      return res;
     }
     return requestJson('/api/plugins/refresh', { method: 'POST', body: JSON.stringify({ id }) });
   },
@@ -320,6 +393,7 @@ export const api = {
   removePlugin: async (id) => {
     if (usesLocalClientDb()) {
       await clientStore.removePlugin(String(id));
+      triggerVaultSync();
       return {
         ok: true,
         plugins: await clientStore.getPlugins(),
@@ -376,16 +450,21 @@ export const api = {
   },
 
   lanProxyStatus: async () => extLanProxyStatus(),
-  lanProxyStart: async (plugins = []) => extLanProxyStart(plugins),
-  lanProxySyncConfig: async (plugins = []) => extLanProxySyncConfig(plugins),
+  lanProxyStart: async (plugins = [], state = null) => extLanProxyStart(plugins, state),
+  lanProxySyncConfig: async (plugins = [], state = null) => extLanProxySyncConfig(plugins, state),
   lanProxyStop: async () => extLanProxyStop(),
 
   syncFromHostConfig: async () => {
     if (!isProxyMode()) return { synced: 0 };
     try {
-      const res = await fetch('/api/host-config', { cache: 'no-store' });
+      const headers = activeLanToken ? { 'X-Lan-Token': activeLanToken } : {};
+      const res = await fetch('/api/host-config', { cache: 'no-store', headers });
       if (!res.ok) return { synced: 0 };
       const data = await res.json().catch(() => ({}));
+      if (data && data.state && typeof data.state === 'object') {
+        await clientStore.importBackup({ state: data.state });
+        return { synced: (data.state.plugins || []).length, fullState: true };
+      }
       const hostPlugins = Array.isArray(data && data.plugins) ? data.plugins : [];
       let synced = 0;
       for (const rawPlugin of hostPlugins) {

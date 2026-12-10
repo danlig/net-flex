@@ -6,8 +6,29 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/ws/*"]
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "net-flex",
+      "database_id": "773e216b-e049-4822-bc8a-e201b7cf897b"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "USER_HUB",
+        "class_name": "UserSyncHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["UserSyncHub"]
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {

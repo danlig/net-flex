@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, dialog, nativeTheme, session, ipcMain, shell } = require('electron');
 const { startAppServer, parseServerArgs, isAdOrTrackerUrl } = require('./server');
@@ -12,6 +13,7 @@ const EXT_VERSION = '1.0.0';
 let mainWindow = null;
 let serverInstance = null;
 let lanProxyInstance = null;
+let lanProxyToken = '';
 let ipcRegistered = false;
 
 const cookieJar = new SimpleCookieJar();
@@ -187,36 +189,41 @@ function registerBridgeIpc() {
 
         case 'LAN_PROXY_STATUS': {
           if (!lanProxyInstance) {
-            return { ok: true, data: { running: false, port: 0, urls: [] } };
+            return { ok: true, data: { running: false, port: 0, urls: [], lanToken: '' } };
           }
           const urls = lanProxyInstance.lanUrls && lanProxyInstance.lanUrls.length > 0
             ? lanProxyInstance.lanUrls
             : [lanProxyInstance.origin];
-          return { ok: true, data: { running: true, port: lanProxyInstance.port, urls } };
+          return { ok: true, data: { running: true, port: lanProxyInstance.port, urls, lanToken: lanProxyToken } };
         }
 
         case 'LAN_PROXY_START': {
           const sharedPlugins = payload && Array.isArray(payload.plugins) ? payload.plugins : [];
+          const sharedState = payload && payload.state && typeof payload.state === 'object' ? payload.state : null;
           if (!lanProxyInstance) {
+            lanProxyToken = crypto.randomBytes(16).toString('hex');
             const preferredLanPort = Number(process.env.NETFLEX_LAN_PROXY_PORT || (PREFERRED_PORT + 1));
             lanProxyInstance = await startAppServer(preferredLanPort, {
               host: '0.0.0.0',
               proxy: true,
+              lanToken: lanProxyToken,
               sharedPlugins,
+              sharedState,
             });
           } else if (typeof lanProxyInstance.setSharedHostConfig === 'function') {
-            lanProxyInstance.setSharedHostConfig({ plugins: sharedPlugins });
+            lanProxyInstance.setSharedHostConfig({ plugins: sharedPlugins, state: sharedState });
           }
           const urls = lanProxyInstance.lanUrls && lanProxyInstance.lanUrls.length > 0
             ? lanProxyInstance.lanUrls
             : [lanProxyInstance.origin];
-          return { ok: true, data: { running: true, port: lanProxyInstance.port, urls } };
+          return { ok: true, data: { running: true, port: lanProxyInstance.port, urls, lanToken: lanProxyToken } };
         }
 
         case 'LAN_PROXY_SYNC_CONFIG': {
           if (lanProxyInstance && typeof lanProxyInstance.setSharedHostConfig === 'function') {
             const sharedPlugins = payload && Array.isArray(payload.plugins) ? payload.plugins : [];
-            lanProxyInstance.setSharedHostConfig({ plugins: sharedPlugins });
+            const sharedState = payload && payload.state && typeof payload.state === 'object' ? payload.state : null;
+            lanProxyInstance.setSharedHostConfig({ plugins: sharedPlugins, state: sharedState });
           }
           return { ok: true, data: { ok: true } };
         }
@@ -228,8 +235,9 @@ function registerBridgeIpc() {
               try { lanProxyInstance.server.close(() => resolve()); } catch (_e) { resolve(); }
             });
             lanProxyInstance = null;
+            lanProxyToken = '';
           }
-          return { ok: true, data: { running: false, port: 0, urls: [] } };
+          return { ok: true, data: { running: false, port: 0, urls: [], lanToken: '' } };
         }
 
         default:

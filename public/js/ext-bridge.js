@@ -121,12 +121,12 @@ export async function extLanProxyStatus() {
   return sendExtMessage('LAN_PROXY_STATUS', {}, 5000);
 }
 
-export async function extLanProxyStart(plugins = []) {
-  return sendExtMessage('LAN_PROXY_START', { plugins }, 8000);
+export async function extLanProxyStart(plugins = [], state = null) {
+  return sendExtMessage('LAN_PROXY_START', { plugins, state }, 8000);
 }
 
-export async function extLanProxySyncConfig(plugins = []) {
-  return sendExtMessage('LAN_PROXY_SYNC_CONFIG', { plugins }, 5000);
+export async function extLanProxySyncConfig(plugins = [], state = null) {
+  return sendExtMessage('LAN_PROXY_SYNC_CONFIG', { plugins, state }, 5000);
 }
 
 export async function extLanProxyStop() {

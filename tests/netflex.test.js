@@ -465,6 +465,9 @@ test('Server --hosting mode disables backend APIs, serves static files & valid e
     assert.ok(html.includes('id="player-stream-url"'));
     assert.ok(html.includes('id="lan-proxy-section"'));
     assert.ok(html.includes('id="btn-lan-proxy-toggle"'));
+    assert.ok(html.includes('id="auth-gate"'));
+    assert.ok(html.includes('id="dialog-admin"'));
+    assert.ok(html.includes('id="gate-remote-lan-box"'));
     assert.equal(html.includes('id="btn-install-pwa"'), false);
     assert.ok(html.includes('id="extension-gate"'));
     assert.ok(html.includes('id="usage-panel-browser"'));
@@ -541,21 +544,27 @@ test('ClientStore (localStorage fallback) and client plugin-schema work for host
   assert.deepEqual(restored.channels, ['https://example.invalid']);
 });
 
-test('Cloudflare Worker (src/worker.js) and wrangler.jsonc serve hosting-only static assets with zero outbound fetch', async () => {
+test('Cloudflare Worker (src/worker.js) and wrangler.jsonc configure D1, UserSyncHub DO, and zero outbound fetch', async () => {
   const wranglerRaw = fs.readFileSync(path.join(__dirname, '..', 'wrangler.jsonc'), 'utf8');
   assert.ok(wranglerRaw.includes('"src/worker.js"'));
   assert.ok(wranglerRaw.includes('"./public"'));
+  assert.ok(wranglerRaw.includes('"net-flex"'));
+  assert.ok(wranglerRaw.includes('"773e216b-e049-4822-bc8a-e201b7cf897b"'));
+  assert.ok(wranglerRaw.includes('"UserSyncHub"'));
+  assert.ok(wranglerRaw.includes('"new_sqlite_classes"'));
 
   const workerPath = path.join(__dirname, '..', 'src', 'worker.js');
   const workerSrc = fs.readFileSync(workerPath, 'utf8');
-  // Static audit: only async fetch(request, env) handler and env.ASSETS.fetch() are allowed, never global outbound fetch()
+  // Static audit: only handler fetch(), env.ASSETS.fetch(), and DO stub.fetch() are allowed — never global outbound fetch()
   const withoutAllowedFetch = workerSrc
     .replace(/async\s+fetch\s*\(/g, '')
-    .replace(/env\.ASSETS\.fetch\s*\(/g, '');
+    .replace(/env\.ASSETS\.fetch\s*\(/g, '')
+    .replace(/stub\.fetch\s*\(/g, '');
   assert.equal(/\bfetch\s*\(/.test(withoutAllowedFetch), false);
 
   const workerMod = await import(pathToFileURL(workerPath).href);
   const worker = workerMod.default;
+  assert.equal(typeof workerMod.UserSyncHub, 'function');
   let assetFetched = false;
   const mockEnv = {
     ASSETS: {
@@ -580,6 +589,25 @@ test('Cloudflare Worker (src/worker.js) and wrangler.jsonc serve hosting-only st
   assert.equal(rootRes.status, 200);
   assert.equal(assetFetched, true);
   assert.equal(await rootRes.text(), 'asset:/');
+});
+
+test('Client zero-knowledge AES-256-GCM crypto-vault encrypts, decrypts, and rejects wrong password', async () => {
+  const vaultMod = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'crypto-vault.js')).href);
+  const salt = vaultMod.generateSaltBase64(16);
+  const key = await vaultMod.deriveVaultKey('secret-pass-123', salt);
+  const payload = { plugins: [makeSamplePlugin()], history: [{ id: '1', title: 'Test' }] };
+
+  const { encryptedVault, vaultIv } = await vaultMod.encryptVault(payload, key);
+  assert.ok(encryptedVault && vaultIv);
+  assert.equal(encryptedVault.includes('mock-bundle'), false);
+
+  const decrypted = await vaultMod.decryptVault(encryptedVault, vaultIv, key);
+  assert.equal(decrypted.plugins.length, 1);
+  assert.equal(decrypted.plugins[0].id, 'mock-bundle');
+  assert.equal(decrypted.history[0].title, 'Test');
+
+  const wrongKey = await vaultMod.deriveVaultKey('wrong-password', salt);
+  await assert.rejects(() => vaultMod.decryptVault(encryptedVault, vaultIv, wrongKey));
 });
 
 test('Server --proxy mode enables HTTP/HLS proxy while keeping DB client-side', async () => {

@@ -49,6 +49,7 @@ public class LocalNetFlexServer {
     private int port = 0;
     private volatile Map<String, String> streamHeaders = new HashMap<>();
     private volatile String sharedHostConfigJson = "{\"ok\":true,\"plugins\":[]}";
+    private volatile String lanToken = "";
     private final ConcurrentHashMap<String, Map<String, String>> proxySessions = new ConcurrentHashMap<>();
 
     public LocalNetFlexServer(File dataDir, AssetManager assetManager) {
@@ -83,6 +84,17 @@ public class LocalNetFlexServer {
         if (json != null && !json.isEmpty()) {
             this.sharedHostConfigJson = json;
         }
+    }
+
+    public void setLanToken(String token) {
+        this.lanToken = token != null ? token : "";
+    }
+
+    private boolean isLanAuthorized(Map<String, String> reqHeaders, String query) {
+        if (lanToken == null || lanToken.isEmpty()) return true;
+        String hdr = reqHeaders.get("x-lan-token");
+        String q = getQueryParam(query, "lt");
+        return lanToken.equals(hdr) || lanToken.equals(q);
     }
 
     public int start() throws IOException {
@@ -229,7 +241,8 @@ public class LocalNetFlexServer {
 
             if ("GET".equals(method) && "/api/health".equals(path)) {
                 if (proxyMode) {
-                    sendJson(out, 200, "{\"ok\":true,\"app\":\"NET-Flex\",\"version\":\"1.3.3\",\"mode\":\"proxy\"}");
+                    boolean reqTok = lanToken != null && !lanToken.isEmpty();
+                    sendJson(out, 200, "{\"ok\":true,\"app\":\"NET-Flex\",\"version\":\"1.3.3\",\"mode\":\"proxy\",\"lanTokenRequired\":" + reqTok + "}");
                 } else {
                     sendJson(out, 200, "{\"ok\":true,\"app\":\"NET-Flex\",\"version\":\"1.3.3\",\"mode\":\"hosting\",\"minExtensionVersion\":\"1.0.0\"}");
                 }
@@ -237,6 +250,10 @@ public class LocalNetFlexServer {
             }
 
             if (proxyMode && path.startsWith("/api/")) {
+                if (!isLanAuthorized(reqHeaders, query)) {
+                    sendJson(out, 401, "{\"ok\":false,\"error\":\"Token LAN richiesto o non valido.\"}");
+                    return;
+                }
                 if ("GET".equals(method) && "/api/host-config".equals(path)) {
                     sendJson(out, 200, sharedHostConfigJson);
                     return;
@@ -271,9 +288,12 @@ public class LocalNetFlexServer {
                     Map<String, String> hdrs = (sid != null && proxySessions.containsKey(sid))
                             ? proxySessions.get(sid)
                             : new HashMap<>();
+                    String ltPart = (lanToken != null && !lanToken.isEmpty())
+                            ? ("&lt=" + URLEncoder.encode(lanToken, "UTF-8"))
+                            : "";
                     String prefix = (sid != null && !sid.isEmpty())
-                            ? (originBase + "/api/hls/proxy?sid=" + URLEncoder.encode(sid, "UTF-8") + "&url=")
-                            : (originBase + "/api/hls/proxy?url=");
+                            ? (originBase + "/api/hls/proxy?sid=" + URLEncoder.encode(sid, "UTF-8") + ltPart + "&url=")
+                            : (originBase + "/api/hls/proxy?" + (ltPart.isEmpty() ? "" : (ltPart.substring(1) + "&")) + "url=");
                     handleStreamProxy(out, targetUrl, reqHeaders.get("range"), hdrs, prefix, 6);
                     return;
                 }

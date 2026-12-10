@@ -28,6 +28,7 @@ public class LanProxyService extends Service {
     private static final Object LOCK = new Object();
     private static LocalNetFlexServer sharedServer = null;
     private static volatile String sharedHostConfigJson = "{\"ok\":true,\"plugins\":[]}";
+    private static volatile String sharedLanToken = "";
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -49,6 +50,7 @@ public class LanProxyService extends Service {
             boolean running = sharedServer != null && sharedServer.isRunning();
             out.put("running", running);
             out.put("port", running ? sharedServer.getPort() : 0);
+            out.put("lanToken", running ? sharedLanToken : "");
             JSONArray arr = new JSONArray();
             if (running) {
                 for (String u : sharedServer.getLanUrls()) {
@@ -63,7 +65,9 @@ public class LanProxyService extends Service {
     public static void startServerIfNeeded(Context ctx) throws Exception {
         synchronized (LOCK) {
             if (sharedServer == null || !sharedServer.isRunning()) {
+                sharedLanToken = java.util.UUID.randomUUID().toString().replace("-", "");
                 sharedServer = new LocalNetFlexServer(ctx.getFilesDir(), ctx.getAssets(), "0.0.0.0", 3107, true);
+                sharedServer.setLanToken(sharedLanToken);
                 sharedServer.setSharedHostConfigJson(sharedHostConfigJson);
                 sharedServer.start();
             } else {
@@ -78,6 +82,7 @@ public class LanProxyService extends Service {
                 sharedServer.stop();
                 sharedServer = null;
             }
+            sharedLanToken = "";
         }
     }
 

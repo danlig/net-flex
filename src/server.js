@@ -114,8 +114,10 @@ function createAppServer(options = {}) {
   let performRequest = null;
   let cookieJar = null;
   let hlsProxy = null;
+  const lanToken = options.lanToken ? String(options.lanToken) : '';
   let sharedHostConfig = {
     plugins: Array.isArray(options.sharedPlugins) ? options.sharedPlugins : [],
+    state: options.sharedState && typeof options.sharedState === 'object' ? options.sharedState : null,
   };
 
   if (proxy) {
@@ -130,8 +132,16 @@ function createAppServer(options = {}) {
     if (cfg && typeof cfg === 'object') {
       sharedHostConfig = {
         plugins: Array.isArray(cfg.plugins) ? cfg.plugins : [],
+        state: cfg.state && typeof cfg.state === 'object' ? cfg.state : null,
       };
     }
+  }
+
+  function isLanAuthorized(req, parsedUrl) {
+    if (!lanToken) return true;
+    const hdr = req.headers['x-lan-token'] || '';
+    const q = parsedUrl.searchParams.get('lt') || '';
+    return hdr === lanToken || q === lanToken;
   }
 
   const server = http.createServer(async (req, res) => {
@@ -149,7 +159,7 @@ function createAppServer(options = {}) {
         engine: 'plugin-declarative',
         mode: proxy ? 'proxy' : 'hosting',
         ...(proxy
-          ? {}
+          ? { lanTokenRequired: Boolean(lanToken) }
           : {
               extensionDownloadUrl: '/extension/net-flex-extension.zip',
               userscriptUrl: '/extension/net-flex-companion.user.js',
@@ -159,10 +169,15 @@ function createAppServer(options = {}) {
     }
 
     if (proxy) {
+      if (pathname.startsWith('/api/') && !isLanAuthorized(req, parsedUrl)) {
+        return sendJson(res, 401, { ok: false, error: 'Token LAN richiesto o non valido.' });
+      }
+
       if (pathname === '/api/host-config' && req.method === 'GET') {
         return sendJson(res, 200, {
           ok: true,
           plugins: sharedHostConfig.plugins || [],
+          state: sharedHostConfig.state || null,
         });
       }
 
@@ -265,9 +280,10 @@ function createAppServer(options = {}) {
           res.writeHead(204);
           return res.end();
         }
+        const ltParam = lanToken ? `&lt=${encodeURIComponent(lanToken)}` : '';
         const prefix = sid
-          ? `${localOrigin}/api/hls/proxy?sid=${encodeURIComponent(sid)}&url=`
-          : `${localOrigin}/api/hls/proxy?url=`;
+          ? `${localOrigin}/api/hls/proxy?sid=${encodeURIComponent(sid)}${ltParam}&url=`
+          : `${localOrigin}/api/hls/proxy?${lanToken ? `lt=${encodeURIComponent(lanToken)}&` : ''}url=`;
         return hlsProxy.handleProxyRequest(req, res, targetUrl, prefix, sid);
       }
     }
