@@ -67,7 +67,6 @@ public class MainActivity extends Activity {
             "})();";
 
     private LocalNetFlexServer localServer;
-    private LocalNetFlexServer lanProxyServer;
     private WebView webView;
     private FrameLayout rootLayout;
     private View customView;
@@ -198,6 +197,13 @@ public class MainActivity extends Activity {
                 String host = uri != null ? uri.getHost() : null;
                 if (allowedHost.equals(host) || "127.0.0.1".equals(host) || "localhost".equals(host)) {
                     return false;
+                }
+                if (uri != null && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
+                    try {
+                        Intent browserIntent = new Intent(Intent.ACTION_VIEW, uri);
+                        startActivity(browserIntent);
+                    } catch (Exception ignored) {
+                    }
                 }
                 return true;
             }
@@ -388,27 +394,42 @@ public class MainActivity extends Activity {
                     break;
                 }
                 case "LAN_PROXY_STATUS": {
-                    data = buildLanProxyStatusJson();
+                    data = LanProxyService.getStatusJson();
                     break;
                 }
                 case "LAN_PROXY_START": {
-                    synchronized (this) {
-                        if (lanProxyServer == null || !lanProxyServer.isRunning()) {
-                            lanProxyServer = new LocalNetFlexServer(getFilesDir(), getAssets(), "0.0.0.0", 3107, true);
-                            lanProxyServer.start();
-                        }
+                    JSONArray pluginsArr = payload.optJSONArray("plugins");
+                    JSONObject cfgObj = new JSONObject();
+                    cfgObj.put("ok", true);
+                    cfgObj.put("plugins", pluginsArr != null ? pluginsArr : new JSONArray());
+                    LanProxyService.setHostConfigJson(cfgObj.toString());
+                    LanProxyService.startServerIfNeeded(getApplicationContext());
+                    Intent svcIntent = new Intent(MainActivity.this, LanProxyService.class);
+                    svcIntent.setAction(LanProxyService.ACTION_START);
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        startForegroundService(svcIntent);
+                    } else {
+                        startService(svcIntent);
                     }
-                    data = buildLanProxyStatusJson();
+                    data = LanProxyService.getStatusJson();
+                    break;
+                }
+                case "LAN_PROXY_SYNC_CONFIG": {
+                    JSONArray pluginsArr = payload.optJSONArray("plugins");
+                    JSONObject cfgObj = new JSONObject();
+                    cfgObj.put("ok", true);
+                    cfgObj.put("plugins", pluginsArr != null ? pluginsArr : new JSONArray());
+                    LanProxyService.setHostConfigJson(cfgObj.toString());
+                    data = new JSONObject();
+                    data.put("ok", true);
                     break;
                 }
                 case "LAN_PROXY_STOP": {
-                    synchronized (this) {
-                        if (lanProxyServer != null) {
-                            lanProxyServer.stop();
-                            lanProxyServer = null;
-                        }
-                    }
-                    data = buildLanProxyStatusJson();
+                    LanProxyService.stopServerIfRunning();
+                    Intent stopIntent = new Intent(MainActivity.this, LanProxyService.class);
+                    stopIntent.setAction(LanProxyService.ACTION_STOP);
+                    stopService(stopIntent);
+                    data = LanProxyService.getStatusJson();
                     break;
                 }
                 default:
@@ -542,21 +563,6 @@ public class MainActivity extends Activity {
         return out;
     }
 
-    private JSONObject buildLanProxyStatusJson() throws Exception {
-        JSONObject out = new JSONObject();
-        boolean running = lanProxyServer != null && lanProxyServer.isRunning();
-        out.put("running", running);
-        out.put("port", running ? lanProxyServer.getPort() : 0);
-        JSONArray arr = new JSONArray();
-        if (running) {
-            for (String u : lanProxyServer.getLanUrls()) {
-                arr.put(u);
-            }
-        }
-        out.put("urls", arr);
-        return out;
-    }
-
     private void sendBridgeError(String id, String errorMsg) {
         try {
             JSONObject reply = new JSONObject();
@@ -643,10 +649,6 @@ public class MainActivity extends Activity {
         if (webView != null) {
             webView.destroy();
             webView = null;
-        }
-        if (lanProxyServer != null) {
-            lanProxyServer.stop();
-            lanProxyServer = null;
         }
         if (localServer != null) {
             localServer.stop();

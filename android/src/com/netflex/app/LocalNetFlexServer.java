@@ -48,6 +48,7 @@ public class LocalNetFlexServer {
     private volatile boolean running = false;
     private int port = 0;
     private volatile Map<String, String> streamHeaders = new HashMap<>();
+    private volatile String sharedHostConfigJson = "{\"ok\":true,\"plugins\":[]}";
     private final ConcurrentHashMap<String, Map<String, String>> proxySessions = new ConcurrentHashMap<>();
 
     public LocalNetFlexServer(File dataDir, AssetManager assetManager) {
@@ -76,6 +77,12 @@ public class LocalNetFlexServer {
 
     public void clearStreamHeaders() {
         this.streamHeaders = new HashMap<>();
+    }
+
+    public void setSharedHostConfigJson(String json) {
+        if (json != null && !json.isEmpty()) {
+            this.sharedHostConfigJson = json;
+        }
     }
 
     public int start() throws IOException {
@@ -230,6 +237,10 @@ public class LocalNetFlexServer {
             }
 
             if (proxyMode && path.startsWith("/api/")) {
+                if ("GET".equals(method) && "/api/host-config".equals(path)) {
+                    sendJson(out, 200, sharedHostConfigJson);
+                    return;
+                }
                 if ("POST".equals(method) && "/api/http".equals(path)) {
                     handleProxyHttp(out, reqBodyBytes);
                     return;

@@ -40,7 +40,6 @@ const els = {
   topbar: document.querySelector('.topbar'),
   appShell: document.querySelector('.app-shell'),
   btnBrandHome: document.getElementById('btn-brand-home'),
-  btnInstallPwa: document.getElementById('btn-install-pwa'),
   btnSettings: document.getElementById('btn-settings'),
   pluginsCount: document.getElementById('plugins-count'),
   btnOnboardingImport: document.getElementById('btn-onboarding-import'),
@@ -1274,6 +1273,9 @@ async function applyPluginSyncResult(res, message, closeOnSuccess = true) {
   state.plugins = res.plugins || [];
   state.channels = res.channels || [];
   provider.setPlugins(state.plugins);
+  if (hasLanProxyBridge()) {
+    api.lanProxySyncConfig(state.plugins).catch(() => {});
+  }
   renderPlugins();
   els.pluginImportFeedback.textContent = message;
   showStatus(message);
@@ -1309,26 +1311,6 @@ function bindEvents() {
   els.btnSettings.addEventListener('click', openSettings);
   els.btnOnboardingImport.addEventListener('click', openSettings);
 
-  let deferredInstallPrompt = null;
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    deferredInstallPrompt = event;
-    if (els.btnInstallPwa) els.btnInstallPwa.hidden = false;
-  });
-  window.addEventListener('appinstalled', () => {
-    deferredInstallPrompt = null;
-    if (els.btnInstallPwa) els.btnInstallPwa.hidden = true;
-  });
-  if (els.btnInstallPwa) {
-    els.btnInstallPwa.addEventListener('click', async () => {
-      if (!deferredInstallPrompt) return;
-      deferredInstallPrompt.prompt();
-      await deferredInstallPrompt.userChoice.catch(() => {});
-      deferredInstallPrompt = null;
-      els.btnInstallPwa.hidden = true;
-    });
-  }
-
   if (els.btnLanProxyToggle) {
     els.btnLanProxyToggle.addEventListener('click', async () => {
       if (!hasLanProxyBridge()) return;
@@ -1338,11 +1320,13 @@ function bindEvents() {
         els.lanProxyFeedback.textContent = isRunning ? 'Arresto Proxy LAN...' : 'Avvio Proxy LAN...';
       }
       try {
-        const res = isRunning ? await api.lanProxyStop() : await api.lanProxyStart();
+        const res = isRunning
+          ? await api.lanProxyStop()
+          : await api.lanProxyStart(state.plugins || []);
         renderLanProxyState(res);
         if (els.lanProxyFeedback) {
           els.lanProxyFeedback.textContent = res.running
-            ? 'Proxy LAN attivo! Apri uno degli indirizzi qui sopra da iPad, iPhone o altro dispositivo sulla stessa Wi-Fi.'
+            ? 'Proxy LAN attivo! I dispositivi che si collegano riceveranno automaticamente i tuoi plugin.'
             : 'Proxy LAN fermato.';
         }
       } catch (err) {
@@ -1899,6 +1883,9 @@ async function init() {
       await ensureHostingExtensionGate();
       await initExtensionImgRules();
     }
+    if (isProxyMode()) {
+      await api.syncFromHostConfig();
+    }
     if ((isHostingMode() || isProxyMode()) && els.localBackupSection) {
       els.localBackupSection.hidden = false;
     }
@@ -1913,6 +1900,9 @@ async function init() {
     state.plugins = pluginsRes.plugins || [];
     state.channels = pluginsRes.channels || [];
     provider.setPlugins(state.plugins);
+    if (hasLanProxyBridge() && state.plugins.length > 0) {
+      api.lanProxySyncConfig(state.plugins).catch(() => {});
+    }
     state.history = historyRes.history || [];
     state.watchlist = watchlistRes.watchlist || [];
     state.favorites = favoritesRes.favorites || [];

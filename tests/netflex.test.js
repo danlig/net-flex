@@ -465,6 +465,7 @@ test('Server --hosting mode disables backend APIs, serves static files & valid e
     assert.ok(html.includes('id="player-stream-url"'));
     assert.ok(html.includes('id="lan-proxy-section"'));
     assert.ok(html.includes('id="btn-lan-proxy-toggle"'));
+    assert.equal(html.includes('id="btn-install-pwa"'), false);
     assert.ok(html.includes('id="extension-gate"'));
     assert.ok(html.includes('id="usage-panel-browser"'));
     assert.ok(html.includes('id="usage-panel-android"'));
@@ -609,11 +610,21 @@ test('Server --proxy mode enables HTTP/HLS proxy while keeping DB client-side', 
   await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
   const upOrigin = `http://127.0.0.1:${upstream.address().port}`;
 
-  const app = await startAppServer(0, { host: '127.0.0.1', proxy: true });
+  const app = await startAppServer(0, {
+    host: '127.0.0.1',
+    proxy: true,
+    sharedPlugins: [makeSamplePlugin()],
+  });
   try {
     const health = await (await fetch(`${app.origin}/api/health`)).json();
     assert.equal(health.ok, true);
     assert.equal(health.mode, 'proxy');
+
+    // Host shares its plugin config with LAN guest devices
+    const hostCfg = await (await fetch(`${app.origin}/api/host-config`)).json();
+    assert.equal(hostCfg.ok, true);
+    assert.equal(hostCfg.plugins.length, 1);
+    assert.equal(hostCfg.plugins[0].id, 'mock-bundle');
 
     // DB remains client-side (IndexedDB)
     const pluginsRes = await fetch(`${app.origin}/api/plugins`);

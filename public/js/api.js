@@ -13,6 +13,7 @@ import {
   extOpenVlc,
   extLanProxyStatus,
   extLanProxyStart,
+  extLanProxySyncConfig,
   extLanProxyStop,
 } from './ext-bridge.js';
 
@@ -375,8 +376,33 @@ export const api = {
   },
 
   lanProxyStatus: async () => extLanProxyStatus(),
-  lanProxyStart: async () => extLanProxyStart(),
+  lanProxyStart: async (plugins = []) => extLanProxyStart(plugins),
+  lanProxySyncConfig: async (plugins = []) => extLanProxySyncConfig(plugins),
   lanProxyStop: async () => extLanProxyStop(),
+
+  syncFromHostConfig: async () => {
+    if (!isProxyMode()) return { synced: 0 };
+    try {
+      const res = await fetch('/api/host-config', { cache: 'no-store' });
+      if (!res.ok) return { synced: 0 };
+      const data = await res.json().catch(() => ({}));
+      const hostPlugins = Array.isArray(data && data.plugins) ? data.plugins : [];
+      let synced = 0;
+      for (const rawPlugin of hostPlugins) {
+        try {
+          const validated = validatePluginBundle(rawPlugin);
+          await clientStore.upsertPlugin({
+            ...validated,
+            sourceUrl: rawPlugin.sourceUrl || null,
+          });
+          synced += 1;
+        } catch (_e) {}
+      }
+      return { synced };
+    } catch (_err) {
+      return { synced: 0 };
+    }
+  },
 
   openDetached: (payload) => {
     if (isHostingMode()) {

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { app, BrowserWindow, Menu, dialog, nativeTheme, session, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, nativeTheme, session, ipcMain, shell } = require('electron');
 const { startAppServer, parseServerArgs, isAdOrTrackerUrl } = require('./server');
 const { performRequest, SimpleCookieJar } = require('./http-bridge');
 
@@ -196,14 +196,29 @@ function registerBridgeIpc() {
         }
 
         case 'LAN_PROXY_START': {
+          const sharedPlugins = payload && Array.isArray(payload.plugins) ? payload.plugins : [];
           if (!lanProxyInstance) {
             const preferredLanPort = Number(process.env.NETFLEX_LAN_PROXY_PORT || (PREFERRED_PORT + 1));
-            lanProxyInstance = await startAppServer(preferredLanPort, { host: '0.0.0.0', proxy: true });
+            lanProxyInstance = await startAppServer(preferredLanPort, {
+              host: '0.0.0.0',
+              proxy: true,
+              sharedPlugins,
+            });
+          } else if (typeof lanProxyInstance.setSharedHostConfig === 'function') {
+            lanProxyInstance.setSharedHostConfig({ plugins: sharedPlugins });
           }
           const urls = lanProxyInstance.lanUrls && lanProxyInstance.lanUrls.length > 0
             ? lanProxyInstance.lanUrls
             : [lanProxyInstance.origin];
           return { ok: true, data: { running: true, port: lanProxyInstance.port, urls } };
+        }
+
+        case 'LAN_PROXY_SYNC_CONFIG': {
+          if (lanProxyInstance && typeof lanProxyInstance.setSharedHostConfig === 'function') {
+            const sharedPlugins = payload && Array.isArray(payload.plugins) ? payload.plugins : [];
+            lanProxyInstance.setSharedHostConfig({ plugins: sharedPlugins });
+          }
+          return { ok: true, data: { ok: true } };
         }
 
         case 'LAN_PROXY_STOP': {
@@ -440,6 +455,9 @@ async function createMainWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url && url.startsWith(appOrigin)) {
       return { action: 'allow' };
+    }
+    if (url && /^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {});
     }
     return { action: 'deny' };
   });

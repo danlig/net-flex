@@ -114,6 +114,9 @@ function createAppServer(options = {}) {
   let performRequest = null;
   let cookieJar = null;
   let hlsProxy = null;
+  let sharedHostConfig = {
+    plugins: Array.isArray(options.sharedPlugins) ? options.sharedPlugins : [],
+  };
 
   if (proxy) {
     const bridge = require('./http-bridge');
@@ -121,6 +124,14 @@ function createAppServer(options = {}) {
     performRequest = bridge.performRequest;
     cookieJar = new bridge.SimpleCookieJar();
     hlsProxy = new HlsProxyState(cookieJar);
+  }
+
+  function setSharedHostConfig(cfg) {
+    if (cfg && typeof cfg === 'object') {
+      sharedHostConfig = {
+        plugins: Array.isArray(cfg.plugins) ? cfg.plugins : [],
+      };
+    }
   }
 
   const server = http.createServer(async (req, res) => {
@@ -148,6 +159,13 @@ function createAppServer(options = {}) {
     }
 
     if (proxy) {
+      if (pathname === '/api/host-config' && req.method === 'GET') {
+        return sendJson(res, 200, {
+          ok: true,
+          plugins: sharedHostConfig.plugins || [],
+        });
+      }
+
       if (pathname === '/api/http' && req.method === 'POST') {
         try {
           const body = await readJsonBody(req);
@@ -304,7 +322,7 @@ function createAppServer(options = {}) {
     return res.end('Not found');
   });
 
-  return { server, hlsProxy };
+  return { server, hlsProxy, setSharedHostConfig };
 }
 
 function getLanUrls(port) {
