@@ -13,20 +13,27 @@ import {
   initExtensionImgRules,
   exportLocalBackup,
   importLocalBackup,
+  setClientStoreNamespace,
 } from './api.js';
 import {
   restoreAuthSession,
   loginAccount,
   registerAccount,
   logoutAccount,
+  logoutAllAccounts,
+  switchAccount,
+  forgetAccount,
+  getSavedAccounts,
   changeAccountPassword,
   getCurrentUser,
   isAuthenticated,
   pullEncryptedVault,
   pushEncryptedVaultNow,
+  cancelPendingVaultPush,
   adminApi,
   setSyncHandlers,
   connectSyncHub,
+  disconnectSyncHub,
   reportProxyStateToHub,
   fetchLanNodesHttp,
   requestRemoteLanStart,
@@ -62,6 +69,18 @@ const els = {
   appShell: document.querySelector('.app-shell'),
   btnBrandHome: document.getElementById('btn-brand-home'),
   btnSettings: document.getElementById('btn-settings'),
+  topbarAccountControls: document.getElementById('topbar-account-controls'),
+  btnAccountSwitcher: document.getElementById('btn-account-switcher'),
+  topbarAccountAvatar: document.getElementById('topbar-account-avatar'),
+  topbarAccountName: document.getElementById('topbar-account-name'),
+  accountSwitcherMenu: document.getElementById('account-switcher-menu'),
+  dropdownAccountName: document.getElementById('dropdown-account-name'),
+  dropdownAccountRole: document.getElementById('dropdown-account-role'),
+  topbarAccountsList: document.getElementById('topbar-accounts-list'),
+  btnTopbarAddAccount: document.getElementById('btn-topbar-add-account'),
+  btnTopbarAdmin: document.getElementById('btn-topbar-admin'),
+  btnTopbarLogoutAll: document.getElementById('btn-topbar-logout-all'),
+  btnTopbarLogout: document.getElementById('btn-topbar-logout'),
   pluginsCount: document.getElementById('plugins-count'),
   btnOnboardingImport: document.getElementById('btn-onboarding-import'),
 
@@ -111,8 +130,11 @@ const els = {
   accountSection: document.getElementById('account-section'),
   accountUsername: document.getElementById('account-username'),
   accountRoleBadge: document.getElementById('account-role-badge'),
+  settingsAccountsList: document.getElementById('settings-accounts-list'),
+  btnSettingsAddAccount: document.getElementById('btn-settings-add-account'),
   btnOpenAdmin: document.getElementById('btn-open-admin'),
   btnAccountLogout: document.getElementById('btn-account-logout'),
+  btnAccountLogoutAll: document.getElementById('btn-account-logout-all'),
   formChangePassword: document.getElementById('form-change-password'),
   inputCurrentPassword: document.getElementById('input-current-password'),
   inputNewPassword: document.getElementById('input-new-password'),
@@ -133,6 +155,9 @@ const els = {
   adminUsersList: document.getElementById('admin-users-list'),
 
   authGate: document.getElementById('auth-gate'),
+  btnAuthCancel: document.getElementById('btn-auth-cancel'),
+  authSavedAccountsWrap: document.getElementById('auth-saved-accounts-wrap'),
+  authSavedAccountsList: document.getElementById('auth-saved-accounts-list'),
   authTabButtons: Array.from(document.querySelectorAll('.auth-tab-btn')),
   formAuthLogin: document.getElementById('form-auth-login'),
   inputLoginUsername: document.getElementById('input-login-username'),
@@ -160,6 +185,15 @@ const els = {
   btnDisclaimerAccept: document.getElementById('btn-disclaimer-accept'),
 
   extGate: document.getElementById('extension-gate'),
+  gateAccountBar: document.getElementById('gate-account-bar'),
+  gateAccountAvatar: document.getElementById('gate-account-avatar'),
+  gateAccountName: document.getElementById('gate-account-name'),
+  btnGateSwitchAccount: document.getElementById('btn-gate-switch-account'),
+  btnGateLogout: document.getElementById('btn-gate-logout'),
+  gateAccountsDrawer: document.getElementById('gate-accounts-drawer'),
+  gateAccountsList: document.getElementById('gate-accounts-list'),
+  btnGateAddAccount: document.getElementById('btn-gate-add-account'),
+  btnGateLogoutAll: document.getElementById('btn-gate-logout-all'),
   extGateTitle: document.getElementById('ext-gate-title'),
   extGateDesc: document.getElementById('ext-gate-desc'),
   extGateDownload: document.getElementById('ext-gate-download'),
@@ -1412,10 +1446,138 @@ function bindEvents() {
     });
   }
 
+  if (els.btnAccountSwitcher && els.accountSwitcherMenu) {
+    els.btnAccountSwitcher.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const willOpen = els.accountSwitcherMenu.classList.contains('hidden');
+      setAccountDropdownOpen(willOpen);
+    });
+    document.addEventListener('click', (event) => {
+      if (els.accountSwitcherMenu.classList.contains('hidden')) return;
+      if (
+        els.accountSwitcherMenu.contains(event.target) ||
+        els.btnAccountSwitcher.contains(event.target)
+      ) {
+        return;
+      }
+      setAccountDropdownOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !els.accountSwitcherMenu.classList.contains('hidden')) {
+        setAccountDropdownOpen(false);
+      }
+    });
+  }
+
+  if (els.btnTopbarLogout) {
+    els.btnTopbarLogout.addEventListener('click', () => handleLogoutActive());
+  }
+  if (els.btnGateLogout) {
+    els.btnGateLogout.addEventListener('click', () => handleLogoutActive());
+  }
   if (els.btnAccountLogout) {
-    els.btnAccountLogout.addEventListener('click', async () => {
-      await logoutAccount();
-      window.location.reload();
+    els.btnAccountLogout.addEventListener('click', () => handleLogoutActive());
+  }
+
+  if (els.btnTopbarLogoutAll) {
+    els.btnTopbarLogoutAll.addEventListener('click', () => handleLogoutAll());
+  }
+  if (els.btnGateLogoutAll) {
+    els.btnGateLogoutAll.addEventListener('click', () => handleLogoutAll());
+  }
+  if (els.btnAccountLogoutAll) {
+    els.btnAccountLogoutAll.addEventListener('click', () => handleLogoutAll());
+  }
+
+  if (els.btnTopbarAddAccount) {
+    els.btnTopbarAddAccount.addEventListener('click', () => handleAddAccount());
+  }
+  if (els.btnGateAddAccount) {
+    els.btnGateAddAccount.addEventListener('click', () => handleAddAccount());
+  }
+  if (els.btnSettingsAddAccount) {
+    els.btnSettingsAddAccount.addEventListener('click', () => handleAddAccount());
+  }
+
+  if (els.btnGateSwitchAccount && els.gateAccountsDrawer) {
+    els.btnGateSwitchAccount.addEventListener('click', () => {
+      const willOpen = els.gateAccountsDrawer.classList.contains('hidden');
+      els.gateAccountsDrawer.classList.toggle('hidden', !willOpen);
+      els.btnGateSwitchAccount.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+  }
+
+  if (els.btnTopbarAdmin && els.dialogAdmin) {
+    els.btnTopbarAdmin.addEventListener('click', () => {
+      setAccountDropdownOpen(false);
+      openAdminDashboard();
+    });
+  }
+
+  if (els.btnAuthCancel) {
+    els.btnAuthCancel.addEventListener('click', () => {
+      if (authGateAllowCancel) {
+        closeAuthGate({ cancelled: true, user: null });
+      }
+    });
+  }
+
+  if (els.formAuthLogin) {
+    els.formAuthLogin.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = els.inputLoginUsername.value.trim();
+      const password = els.inputLoginPassword.value;
+      if (els.authGateStatus) {
+        els.authGateStatus.classList.remove('ok');
+        els.authGateStatus.textContent = 'Accesso in corso...';
+      }
+      try {
+        if (isAuthenticated()) {
+          await flushActiveVaultBestEffort();
+        }
+        const user = await loginAccount(username, password);
+        els.inputLoginPassword.value = '';
+        closeAuthGate({ cancelled: false, user });
+      } catch (err) {
+        if (els.authGateStatus) {
+          els.authGateStatus.classList.remove('ok');
+          els.authGateStatus.textContent = err.message;
+        }
+      }
+    });
+  }
+
+  if (els.formAuthRegister) {
+    els.formAuthRegister.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = els.inputRegUsername.value.trim();
+      const pw1 = els.inputRegPassword.value;
+      const pw2 = els.inputRegPassword2.value;
+      if (pw1 !== pw2) {
+        if (els.authGateStatus) {
+          els.authGateStatus.classList.remove('ok');
+          els.authGateStatus.textContent = 'Le due password non coincidono.';
+        }
+        return;
+      }
+      if (els.authGateStatus) {
+        els.authGateStatus.classList.remove('ok');
+        els.authGateStatus.textContent = 'Invio registrazione...';
+      }
+      try {
+        const res = await registerAccount(username, pw1);
+        els.inputRegPassword.value = '';
+        els.inputRegPassword2.value = '';
+        if (els.authGateStatus) {
+          els.authGateStatus.classList.add('ok');
+          els.authGateStatus.textContent = res.message || 'Registrazione inviata! Attendi approvazione.';
+        }
+      } catch (err) {
+        if (els.authGateStatus) {
+          els.authGateStatus.classList.remove('ok');
+          els.authGateStatus.textContent = err.message;
+        }
+      }
     });
   }
 
@@ -2142,20 +2304,535 @@ function renderRemoteLanNodes(nodes) {
   }
 }
 
+let authGateResolve = null;
+let authGateAllowCancel = false;
+let accountBusy = false;
+
+function setAccountDropdownOpen(open) {
+  if (!els.accountSwitcherMenu || !els.btnAccountSwitcher) return;
+  els.accountSwitcherMenu.classList.toggle('hidden', !open);
+  els.btnAccountSwitcher.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function setAuthTab(target) {
+  els.authTabButtons.forEach((b) => {
+    const active = b.dataset.authTab === target;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  if (els.formAuthLogin) els.formAuthLogin.classList.toggle('hidden', target !== 'login');
+  if (els.formAuthRegister) els.formAuthRegister.classList.toggle('hidden', target !== 'register');
+}
+
+function getAccountInitial(username) {
+  const clean = String(username || '').trim();
+  return clean ? clean[0].toUpperCase() : '?';
+}
+
+function renderAccountListInto(container, accounts, { context = 'dropdown' } = {}) {
+  if (!container) return;
+  container.innerHTML = '';
+  if (!accounts.length) return;
+
+  for (const acc of accounts) {
+    const row = document.createElement('div');
+    row.className = `account-item${acc.isActive ? ' is-active' : ''}`;
+
+    const mainBtn = document.createElement('button');
+    mainBtn.type = 'button';
+    mainBtn.className = 'account-item-main';
+    mainBtn.title = acc.isActive
+      ? 'Account attivo'
+      : acc.connected
+        ? `Passa subito a ${acc.user.username}`
+        : `Accedi come ${acc.user.username}`;
+
+    const avatar = document.createElement('span');
+    avatar.className = 'account-avatar';
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = getAccountInitial(acc.user.username);
+
+    const meta = document.createElement('span');
+    meta.className = 'account-item-meta';
+
+    const nameRow = document.createElement('span');
+    nameRow.className = 'account-item-name-row';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'account-item-name';
+    nameSpan.textContent = acc.user.username;
+    nameRow.appendChild(nameSpan);
+
+    if (acc.user.role === 'admin') {
+      const roleSpan = document.createElement('span');
+      roleSpan.className = 'lan-proxy-badge active';
+      roleSpan.textContent = 'Admin';
+      nameRow.appendChild(roleSpan);
+    }
+
+    const statusSpan = document.createElement('span');
+    statusSpan.className = `account-item-status ${acc.connected ? 'connected' : 'signed-out'}`;
+    if (acc.isActive) {
+      statusSpan.textContent = '● Attivo';
+    } else if (acc.connected) {
+      statusSpan.textContent = '● Connesso • 1 clic';
+    } else {
+      statusSpan.textContent = '○ Disconnesso';
+    }
+
+    meta.appendChild(nameRow);
+    meta.appendChild(statusSpan);
+    mainBtn.appendChild(avatar);
+    mainBtn.appendChild(meta);
+
+    mainBtn.addEventListener('click', () => {
+      if (acc.isActive) {
+        setAccountDropdownOpen(false);
+        if (els.gateAccountsDrawer) {
+          els.gateAccountsDrawer.classList.add('hidden');
+        }
+        if (els.btnGateSwitchAccount) {
+          els.btnGateSwitchAccount.setAttribute('aria-expanded', 'false');
+        }
+        return;
+      }
+      if (acc.connected) {
+        handleSwitchAccount(acc.key);
+      } else {
+        handleReauthAccount(acc.user.username);
+      }
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'account-item-actions';
+
+    if (acc.connected && !acc.isActive) {
+      const signOutBtn = document.createElement('button');
+      signOutBtn.type = 'button';
+      signOutBtn.className = 'account-mini-btn';
+      signOutBtn.textContent = 'Esci';
+      signOutBtn.title = `Disconnetti ${acc.user.username}`;
+      signOutBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        await logoutAccount(acc.key);
+        renderAccountUi();
+      });
+      actions.appendChild(signOutBtn);
+    }
+
+    if (!acc.isActive || context === 'auth-gate') {
+      const forgetBtn = document.createElement('button');
+      forgetBtn.type = 'button';
+      forgetBtn.className = 'account-mini-btn forget';
+      forgetBtn.textContent = '×';
+      forgetBtn.title = `Dimentica ${acc.user.username} su questo dispositivo`;
+      forgetBtn.setAttribute('aria-label', `Dimentica ${acc.user.username}`);
+      forgetBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const wasActive = acc.isActive;
+        await forgetAccount(acc.key);
+        renderAccountUi();
+        if (wasActive && isAuthRequired() && !isAuthenticated() && !authGateResolve) {
+          await handleLogoutCleanupAndPrompt();
+        }
+      });
+      actions.appendChild(forgetBtn);
+    }
+
+    row.appendChild(mainBtn);
+    row.appendChild(actions);
+    container.appendChild(row);
+  }
+}
+
 function renderAccountUi() {
   const user = getCurrentUser();
-  if (!els.accountSection) return;
+  const accounts = getSavedAccounts();
+  const anyConnected = accounts.some((a) => a.connected);
+  const showAuthControls = isAuthRequired() && Boolean(user);
+
+  if (els.topbarAccountControls) {
+    els.topbarAccountControls.hidden = !showAuthControls;
+  }
+  if (els.gateAccountBar) {
+    els.gateAccountBar.classList.toggle('hidden', !showAuthControls);
+  }
+  if (!showAuthControls && els.gateAccountsDrawer) {
+    els.gateAccountsDrawer.classList.add('hidden');
+    if (els.btnGateSwitchAccount) els.btnGateSwitchAccount.setAttribute('aria-expanded', 'false');
+  }
+
+  if (els.authSavedAccountsWrap) {
+    els.authSavedAccountsWrap.classList.toggle('hidden', accounts.length === 0);
+  }
+  renderAccountListInto(els.authSavedAccountsList, accounts, { context: 'auth-gate' });
+
+  if (els.btnTopbarLogoutAll) els.btnTopbarLogoutAll.hidden = !anyConnected;
+  if (els.btnGateLogoutAll) els.btnGateLogoutAll.hidden = !anyConnected;
+  if (els.btnAccountLogoutAll) els.btnAccountLogoutAll.hidden = !anyConnected;
+
   if (!user) {
-    els.accountSection.hidden = true;
+    setAccountDropdownOpen(false);
+    if (els.accountSection) els.accountSection.hidden = true;
     return;
   }
-  els.accountSection.hidden = false;
-  if (els.accountUsername) els.accountUsername.textContent = user.username;
-  if (els.accountRoleBadge) {
-    els.accountRoleBadge.textContent = user.role === 'admin' ? 'Super-Admin' : 'Utente';
-    els.accountRoleBadge.classList.toggle('active', user.role === 'admin');
+
+  const initial = getAccountInitial(user.username);
+  const isAdmin = user.role === 'admin';
+
+  if (els.topbarAccountAvatar) els.topbarAccountAvatar.textContent = initial;
+  if (els.topbarAccountName) els.topbarAccountName.textContent = user.username;
+  if (els.dropdownAccountName) els.dropdownAccountName.textContent = user.username;
+  if (els.dropdownAccountRole) {
+    els.dropdownAccountRole.textContent = isAdmin ? 'Super-Admin' : 'Utente';
+    els.dropdownAccountRole.classList.toggle('active', isAdmin);
   }
-  if (els.btnOpenAdmin) els.btnOpenAdmin.hidden = user.role !== 'admin';
+  if (els.btnTopbarAdmin) els.btnTopbarAdmin.hidden = !isAdmin;
+
+  if (els.gateAccountAvatar) els.gateAccountAvatar.textContent = initial;
+  if (els.gateAccountName) els.gateAccountName.textContent = user.username;
+
+  if (els.accountSection) {
+    els.accountSection.hidden = false;
+    if (els.accountUsername) els.accountUsername.textContent = user.username;
+    if (els.accountRoleBadge) {
+      els.accountRoleBadge.textContent = isAdmin ? 'Super-Admin' : 'Utente';
+      els.accountRoleBadge.classList.toggle('active', isAdmin);
+    }
+    if (els.btnOpenAdmin) els.btnOpenAdmin.hidden = !isAdmin;
+  }
+
+  renderAccountListInto(els.topbarAccountsList, accounts, { context: 'dropdown' });
+  renderAccountListInto(els.gateAccountsList, accounts, { context: 'gate' });
+  renderAccountListInto(els.settingsAccountsList, accounts, { context: 'settings' });
+}
+
+function closeAuthGate(result = { cancelled: false, user: null }) {
+  if (els.authGate) els.authGate.classList.add('hidden');
+  if (els.extGate) els.extGate.inert = false;
+  const extGateVisible = els.extGate && !els.extGate.classList.contains('hidden');
+  if (!extGateVisible) {
+    document.body.classList.remove('ext-gate-locked');
+    if (els.topbar) els.topbar.inert = false;
+    if (els.appShell) els.appShell.inert = false;
+  }
+  authGateAllowCancel = false;
+  if (els.btnAuthCancel) els.btnAuthCancel.classList.add('hidden');
+  renderAccountUi();
+  if (typeof authGateResolve === 'function') {
+    const resFn = authGateResolve;
+    authGateResolve = null;
+    resFn(result);
+  }
+}
+
+function openAuthGate({ allowCancel = false, prefillUsername = '', statusMsg = '', isError = false } = {}) {
+  if (!els.authGate) {
+    return Promise.resolve({ cancelled: true, user: null });
+  }
+  if (typeof authGateResolve === 'function') {
+    authGateAllowCancel = Boolean(allowCancel);
+    if (els.btnAuthCancel) els.btnAuthCancel.classList.toggle('hidden', !authGateAllowCancel);
+    renderAccountUi();
+    setAuthTab('login');
+    if (prefillUsername && els.inputLoginUsername) {
+      els.inputLoginUsername.value = prefillUsername;
+      if (els.inputLoginPassword) {
+        els.inputLoginPassword.value = '';
+        els.inputLoginPassword.focus();
+      }
+    }
+    if (els.authGateStatus && statusMsg) {
+      els.authGateStatus.classList.toggle('ok', !isError);
+      els.authGateStatus.textContent = statusMsg;
+    }
+    return new Promise((resolve) => {
+      const prev = authGateResolve;
+      authGateResolve = (result) => {
+        prev(result);
+        resolve(result);
+      };
+    });
+  }
+
+  authGateAllowCancel = Boolean(allowCancel);
+  if (els.btnAuthCancel) els.btnAuthCancel.classList.toggle('hidden', !authGateAllowCancel);
+  setAccountDropdownOpen(false);
+  setAuthTab('login');
+  renderAccountUi();
+
+  if (els.authGateStatus) {
+    els.authGateStatus.classList.toggle('ok', Boolean(statusMsg && !isError));
+    els.authGateStatus.textContent = statusMsg || '';
+  }
+
+  if (prefillUsername && els.inputLoginUsername) {
+    els.inputLoginUsername.value = prefillUsername;
+    if (els.inputLoginPassword) els.inputLoginPassword.value = '';
+  } else {
+    if (els.inputLoginUsername) els.inputLoginUsername.value = '';
+    if (els.inputLoginPassword) els.inputLoginPassword.value = '';
+  }
+
+  document.body.classList.add('ext-gate-locked');
+  if (els.topbar) els.topbar.inert = true;
+  if (els.appShell) els.appShell.inert = true;
+  if (els.extGate && !els.extGate.classList.contains('hidden')) {
+    els.extGate.inert = true;
+  }
+  els.authGate.classList.remove('hidden');
+
+  setTimeout(() => {
+    if (prefillUsername && els.inputLoginPassword) {
+      els.inputLoginPassword.focus();
+    } else if (els.inputLoginUsername) {
+      els.inputLoginUsername.focus();
+    }
+  }, 20);
+
+  return new Promise((resolve) => {
+    authGateResolve = resolve;
+  });
+}
+
+async function flushActiveVaultBestEffort() {
+  if (!isAuthenticated()) return;
+  cancelPendingVaultPush();
+  try {
+    const backup = await exportLocalBackup();
+    await pushEncryptedVaultNow(backup.state);
+  } catch (_e) {}
+}
+
+function clearActiveUiState() {
+  if (state.searchAbort) {
+    try {
+      state.searchAbort.abort();
+    } catch (_e) {}
+    state.searchAbort = null;
+  }
+  if (els.dialogPlayer && els.dialogPlayer.open) els.dialogPlayer.close();
+  if (els.dialogDetail && els.dialogDetail.open) els.dialogDetail.close();
+  if (els.dialogSettings && els.dialogSettings.open) els.dialogSettings.close();
+  if (els.dialogAdmin && els.dialogAdmin.open) els.dialogAdmin.close();
+  setAccountDropdownOpen(false);
+  if (els.gateAccountsDrawer) els.gateAccountsDrawer.classList.add('hidden');
+  if (els.btnGateSwitchAccount) els.btnGateSwitchAccount.setAttribute('aria-expanded', 'false');
+
+  state.plugins = [];
+  state.channels = [];
+  state.history = [];
+  state.watchlist = [];
+  state.favorites = [];
+  state.results = [];
+  state.query = '';
+  state.activeView = 'explore';
+  state.currentSeries = null;
+  state.currentSeasons = [];
+  state.currentEpisodes = [];
+  if (els.searchInput) els.searchInput.value = '';
+  provider.setPlugins([]);
+  renderPlugins();
+  renderContinueWatching();
+  renderCatalog([], { heading: 'In evidenza', meta: '' });
+  updateCountsAndVisibility();
+}
+
+function getUserStoreNamespace(user) {
+  if (!user) return '';
+  if (user.id != null && user.id !== '') return `user:${user.id}`;
+  if (user.username) return `user:${String(user.username).trim().toLowerCase()}`;
+  return '';
+}
+
+async function activateAccountContext(user, { reloadCatalog = true } = {}) {
+  if (!user) return;
+  clearActiveUiState();
+
+  await setClientStoreNamespace(getUserStoreNamespace(user));
+  setupRealtimeHubCallbacks();
+  if (hasRealtimeSyncHub()) {
+    disconnectSyncHub();
+    connectSyncHub({ canProxy: hasLanProxyBridge() });
+    fetchLanNodesHttp();
+  }
+
+  try {
+    const decrypted = await pullEncryptedVault();
+    if (decrypted) {
+      await importLocalBackup({ state: decrypted });
+    }
+  } catch (_e) {}
+
+  const [pluginsRes, historyRes, watchlistRes, favoritesRes] = await Promise.all([
+    api.getPlugins(),
+    api.getHistory(),
+    api.getWatchlist(),
+    api.getFavorites(),
+  ]);
+  state.plugins = pluginsRes.plugins || [];
+  state.channels = pluginsRes.channels || [];
+  provider.setPlugins(state.plugins);
+  state.history = historyRes.history || [];
+  state.watchlist = watchlistRes.watchlist || [];
+  state.favorites = favoritesRes.favorites || [];
+
+  if (hasLanProxyBridge()) {
+    exportLocalBackup()
+      .then((b) => api.lanProxySyncConfig(state.plugins, b.state))
+      .catch(() => {});
+    api
+      .lanProxyStatus()
+      .then((lanInfo) => {
+        reportProxyStateToHub({
+          canProxy: true,
+          proxyRunning: Boolean(lanInfo.running),
+          lanUrls: lanInfo.urls || [],
+          lanToken: lanInfo.lanToken || '',
+        });
+      })
+      .catch(() => {});
+  }
+
+  renderAccountUi();
+  renderPlugins();
+  renderContinueWatching();
+  switchView('explore');
+
+  const extGateHidden = !els.extGate || els.extGate.classList.contains('hidden');
+  if (reloadCatalog && extGateHidden && state.plugins.length > 0) {
+    await loadHomeCatalog();
+  }
+}
+
+async function handleSwitchAccount(accountKey) {
+  if (accountBusy) return;
+  accountBusy = true;
+  try {
+    if (!authGateResolve) {
+      await flushActiveVaultBestEffort();
+    }
+    const user = await switchAccount(accountKey);
+    if (authGateResolve) {
+      closeAuthGate({ cancelled: false, user });
+      return;
+    }
+    await activateAccountContext(user, { reloadCatalog: true });
+    showStatus(`Account attivo: ${user.username}`);
+  } catch (err) {
+    renderAccountUi();
+    if (err && (err.code === 'ACCOUNT_SIGNED_OUT' || err.code === 'SESSION_EXPIRED')) {
+      const msg =
+        err.code === 'SESSION_EXPIRED'
+          ? 'Sessione scaduta: inserisci la password per accedere.'
+          : 'Account disconnesso: inserisci la password per accedere.';
+      if (authGateResolve) {
+        setAuthTab('login');
+        if (els.inputLoginUsername && err.username) {
+          els.inputLoginUsername.value = err.username;
+        }
+        if (els.inputLoginPassword) {
+          els.inputLoginPassword.value = '';
+          els.inputLoginPassword.focus();
+        }
+        if (els.authGateStatus) {
+          els.authGateStatus.classList.remove('ok');
+          els.authGateStatus.textContent = msg;
+        }
+      } else {
+        const res = await openAuthGate({
+          allowCancel: isAuthenticated(),
+          prefillUsername: err.username || '',
+          statusMsg: msg,
+          isError: true,
+        });
+        if (!res.cancelled && res.user) {
+          await activateAccountContext(res.user, { reloadCatalog: true });
+          showStatus(`Accesso effettuato come ${res.user.username}`);
+        }
+      }
+    } else if (els.authGateStatus && authGateResolve) {
+      els.authGateStatus.classList.remove('ok');
+      els.authGateStatus.textContent = err.message;
+    } else {
+      showStatus(`Errore cambio account: ${err.message}`, true);
+    }
+  } finally {
+    accountBusy = false;
+  }
+}
+
+async function handleReauthAccount(username) {
+  if (authGateResolve) {
+    setAuthTab('login');
+    if (els.inputLoginUsername) els.inputLoginUsername.value = username || '';
+    if (els.inputLoginPassword) {
+      els.inputLoginPassword.value = '';
+      els.inputLoginPassword.focus();
+    }
+    if (els.authGateStatus) {
+      els.authGateStatus.classList.remove('ok');
+      els.authGateStatus.textContent = `Inserisci la password per ${username}.`;
+    }
+    return;
+  }
+  const res = await openAuthGate({
+    allowCancel: isAuthenticated(),
+    prefillUsername: username || '',
+    statusMsg: `Inserisci la password per ${username}.`,
+  });
+  if (!res.cancelled && res.user) {
+    await activateAccountContext(res.user, { reloadCatalog: true });
+    showStatus(`Accesso effettuato come ${res.user.username}`);
+  }
+}
+
+async function handleAddAccount() {
+  if (accountBusy) return;
+  if (els.dialogSettings && els.dialogSettings.open) els.dialogSettings.close();
+  setAccountDropdownOpen(false);
+  if (els.gateAccountsDrawer) els.gateAccountsDrawer.classList.add('hidden');
+  if (els.btnGateSwitchAccount) els.btnGateSwitchAccount.setAttribute('aria-expanded', 'false');
+
+  const res = await openAuthGate({ allowCancel: true });
+  if (!res.cancelled && res.user) {
+    await activateAccountContext(res.user, { reloadCatalog: true });
+    showStatus(`Accesso effettuato come ${res.user.username}`);
+  }
+}
+
+async function handleLogoutCleanupAndPrompt() {
+  clearActiveUiState();
+  renderAccountUi();
+  const res = await openAuthGate({ allowCancel: false });
+  if (res && res.user) {
+    await activateAccountContext(res.user, { reloadCatalog: true });
+    showStatus(`Accesso effettuato come ${res.user.username}`);
+  }
+}
+
+async function handleLogoutActive() {
+  if (accountBusy) return;
+  accountBusy = true;
+  try {
+    await flushActiveVaultBestEffort();
+    await logoutAccount();
+  } finally {
+    accountBusy = false;
+  }
+  await handleLogoutCleanupAndPrompt();
+}
+
+async function handleLogoutAll() {
+  if (accountBusy) return;
+  accountBusy = true;
+  try {
+    await flushActiveVaultBestEffort();
+    await logoutAllAccounts();
+  } finally {
+    accountBusy = false;
+  }
+  await handleLogoutCleanupAndPrompt();
 }
 
 async function ensureAuthGate() {
@@ -2165,79 +2842,7 @@ async function ensureAuthGate() {
     renderAccountUi();
     return;
   }
-
-  if (!els.authGate) return;
-  document.body.classList.add('ext-gate-locked');
-  if (els.topbar) els.topbar.inert = true;
-  if (els.appShell) els.appShell.inert = true;
-  els.authGate.classList.remove('hidden');
-
-  await new Promise((resolve) => {
-    const finish = () => {
-      els.authGate.classList.add('hidden');
-      document.body.classList.remove('ext-gate-locked');
-      if (els.topbar) els.topbar.inert = false;
-      if (els.appShell) els.appShell.inert = false;
-      renderAccountUi();
-      resolve();
-    };
-
-    if (els.formAuthLogin) {
-      els.formAuthLogin.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const username = els.inputLoginUsername.value.trim();
-        const password = els.inputLoginPassword.value;
-        if (els.authGateStatus) {
-          els.authGateStatus.classList.remove('ok');
-          els.authGateStatus.textContent = 'Accesso in corso...';
-        }
-        try {
-          await loginAccount(username, password);
-          els.inputLoginPassword.value = '';
-          finish();
-        } catch (err) {
-          if (els.authGateStatus) {
-            els.authGateStatus.classList.remove('ok');
-            els.authGateStatus.textContent = err.message;
-          }
-        }
-      });
-    }
-
-    if (els.formAuthRegister) {
-      els.formAuthRegister.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const username = els.inputRegUsername.value.trim();
-        const pw1 = els.inputRegPassword.value;
-        const pw2 = els.inputRegPassword2.value;
-        if (pw1 !== pw2) {
-          if (els.authGateStatus) {
-            els.authGateStatus.classList.remove('ok');
-            els.authGateStatus.textContent = 'Le due password non coincidono.';
-          }
-          return;
-        }
-        if (els.authGateStatus) {
-          els.authGateStatus.classList.remove('ok');
-          els.authGateStatus.textContent = 'Invio registrazione...';
-        }
-        try {
-          const res = await registerAccount(username, pw1);
-          els.inputRegPassword.value = '';
-          els.inputRegPassword2.value = '';
-          if (els.authGateStatus) {
-            els.authGateStatus.classList.add('ok');
-            els.authGateStatus.textContent = res.message || 'Registrazione inviata! Attendi approvazione.';
-          }
-        } catch (err) {
-          if (els.authGateStatus) {
-            els.authGateStatus.classList.remove('ok');
-            els.authGateStatus.textContent = err.message;
-          }
-        }
-      });
-    }
-  });
+  await openAuthGate({ allowCancel: false });
 }
 
 function setupRealtimeHubCallbacks() {
@@ -2327,6 +2932,11 @@ async function init() {
 
     if (isAuthRequired()) {
       await ensureAuthGate();
+      const activeUser = getCurrentUser();
+      if (activeUser) {
+        await setClientStoreNamespace(getUserStoreNamespace(activeUser));
+      }
+      renderAccountUi();
       setupRealtimeHubCallbacks();
       if (hasRealtimeSyncHub()) {
         connectSyncHub({ canProxy: false });
@@ -2338,6 +2948,8 @@ async function init() {
           await importLocalBackup({ state: decrypted });
         }
       } catch (_e) {}
+    } else {
+      renderAccountUi();
     }
 
     if (isHostingMode()) {

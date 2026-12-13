@@ -107,26 +107,50 @@ export class ClientStore {
   constructor(options = {}) {
     this.indexedDB = options.indexedDB !== undefined ? options.indexedDB : globalThis.indexedDB;
     this.localStorage = options.localStorage !== undefined ? options.localStorage : globalThis.localStorage;
+    this.namespace = options.namespace ? String(options.namespace) : '';
     this.db = null;
     this.state = createEmptyState();
     this._readyPromise = null;
+  }
+
+  _stateKey() {
+    return this.namespace ? `${STATE_KEY}:${this.namespace}` : STATE_KEY;
+  }
+
+  _lsKey() {
+    return this.namespace ? `${LS_FALLBACK_KEY}:${this.namespace}` : LS_FALLBACK_KEY;
+  }
+
+  async setNamespace(namespace = '') {
+    const next = namespace ? String(namespace) : '';
+    if (next === this.namespace && this._readyPromise) {
+      return this.init();
+    }
+    this.namespace = next;
+    this._readyPromise = null;
+    this.state = createEmptyState();
+    return this.init();
   }
 
   async init() {
     if (this._readyPromise) return this._readyPromise;
     this._readyPromise = (async () => {
       let loaded = null;
+      const stateKey = this._stateKey();
+      const lsKey = this._lsKey();
       if (this.indexedDB) {
         try {
-          this.db = await openIdb(this.indexedDB);
-          loaded = await readIdb(this.db, STATE_KEY);
+          if (!this.db) {
+            this.db = await openIdb(this.indexedDB);
+          }
+          loaded = await readIdb(this.db, stateKey);
         } catch (_err) {
           this.db = null;
         }
       }
       if (!loaded && this.localStorage) {
         try {
-          const raw = this.localStorage.getItem(LS_FALLBACK_KEY);
+          const raw = this.localStorage.getItem(lsKey);
           if (raw) loaded = JSON.parse(raw);
         } catch (_err) {}
       }
@@ -139,7 +163,7 @@ export class ClientStore {
   async _save() {
     if (this.db) {
       try {
-        await writeIdb(this.db, STATE_KEY, this.state);
+        await writeIdb(this.db, this._stateKey(), this.state);
         return;
       } catch (_err) {
         this.db = null;
@@ -147,7 +171,7 @@ export class ClientStore {
     }
     if (this.localStorage) {
       try {
-        this.localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(this.state));
+        this.localStorage.setItem(this._lsKey(), JSON.stringify(this.state));
       } catch (_err) {}
     }
   }

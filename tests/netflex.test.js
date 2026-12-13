@@ -466,6 +466,11 @@ test('Server --hosting mode disables backend APIs, serves static files & valid e
     assert.ok(html.includes('id="lan-proxy-section"'));
     assert.ok(html.includes('id="btn-lan-proxy-toggle"'));
     assert.ok(html.includes('id="auth-gate"'));
+    assert.ok(html.includes('id="btn-topbar-logout"'));
+    assert.ok(html.includes('id="btn-account-switcher"'));
+    assert.ok(html.includes('id="gate-account-bar"'));
+    assert.ok(html.includes('id="btn-gate-logout"'));
+    assert.ok(html.includes('id="auth-saved-accounts-wrap"'));
     assert.ok(html.includes('id="dialog-admin"'));
     assert.ok(html.includes('id="gate-remote-lan-box"'));
     assert.equal(html.includes('id="btn-install-pwa"'), false);
@@ -685,5 +690,149 @@ test('Server --proxy mode enables HTTP/HLS proxy while keeping DB client-side', 
     upstream.closeAllConnections?.();
     await new Promise((resolve) => app.server.close(resolve));
     await new Promise((resolve) => upstream.close(resolve));
+  }
+});
+
+test('ClientStore isolates state per account namespace and preserves default namespace', async () => {
+  const { ClientStore } = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'client-store.js')).href);
+  const { validatePluginBundle } = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'plugin-schema.js')).href);
+
+  const mem = new Map();
+  const mockLs = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+
+  const store = new ClientStore({ indexedDB: null, localStorage: mockLs });
+  const plugin = validatePluginBundle(makeSamplePlugin());
+
+  await store.setNamespace('user:1');
+  await store.upsertPlugin({ ...plugin, id: 'plugin-u1', name: 'Plugin U1' });
+  await store.upsertHistory({ id: 'h1', url: 'https://example.invalid/watch/1', title: 'Movie U1' });
+  assert.equal((await store.getPlugins()).length, 1);
+
+  await store.setNamespace('user:2');
+  assert.equal((await store.getPlugins()).length, 0);
+  assert.equal((await store.getHistory()).length, 0);
+  await store.upsertPlugin({ ...plugin, id: 'plugin-u2', name: 'Plugin U2' });
+
+  await store.setNamespace('user:1');
+  const u1Plugins = await store.getPlugins();
+  assert.equal(u1Plugins.length, 1);
+  assert.equal(u1Plugins[0].id, 'plugin-u1');
+  assert.equal((await store.getHistory())[0].title, 'Movie U1');
+
+  await store.setNamespace('');
+  assert.equal((await store.getPlugins()).length, 0);
+});
+
+test('auth-sync manages multi-account sessions, legacy migration, 1-click switch, logout, and forget', async () => {
+  const mem = new Map();
+  const prevLs = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+
+  const mockLs = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+
+  // Seed a legacy v1 session for alice before importing/running restoreAuthSession
+  mem.set(
+    'netflex_auth_session_v1',
+    JSON.stringify({
+      token: 'tok-alice-legacy',
+      user: { id: 1, username: 'alice', role: 'user', vaultSalt: 'AAAAAAAAAAAAAAAAAAAAAA==' },
+      keyJwk: null,
+      savedAt: 1000,
+    })
+  );
+
+  const usersByToken = new Map([
+    ['tok-alice-legacy', { id: 1, username: 'alice', role: 'user', vaultSalt: 'AAAAAAAAAAAAAAAAAAAAAA==' }],
+  ]);
+
+  globalThis.localStorage = mockLs;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    const authHeader = (opts.headers && opts.headers.Authorization) || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+
+    if (u.endsWith('/api/auth/me')) {
+      const user = usersByToken.get(bearer);
+      if (!user) {
+        return new Response(JSON.stringify({ error: 'Non autenticato' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true, user }), { status: 200 });
+    }
+    if (u.endsWith('/api/auth/login')) {
+      const body = JSON.parse(opts.body || '{}');
+      const uname = body.username;
+      const id = uname === 'bob' ? 2 : 1;
+      const token = `tok-${uname}-${usersByToken.size + 1}`;
+      const user = { id, username: uname, role: id === 1 ? 'admin' : 'user', vaultSalt: 'AAAAAAAAAAAAAAAAAAAAAA==' };
+      usersByToken.set(token, user);
+      return new Response(JSON.stringify({ ok: true, token, user }), { status: 200 });
+    }
+    if (u.endsWith('/api/auth/logout')) {
+      if (bearer) usersByToken.delete(bearer);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+  };
+
+  try {
+    const authMod = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'auth-sync.js')).href);
+
+    // 1. Legacy v1 session migrates to v2 and restores alice
+    const restored = await authMod.restoreAuthSession();
+    assert.equal(restored, true);
+    assert.equal(authMod.getCurrentUser().username, 'alice');
+    assert.equal(mem.has('netflex_auth_session_v1'), false);
+    assert.equal(mem.has('netflex_auth_accounts_v2'), true);
+
+    // 2. Login second account (bob) concurrently; alice remains connected
+    await authMod.loginAccount('bob', 'password123');
+    assert.equal(authMod.getCurrentUser().username, 'bob');
+    let saved = authMod.getSavedAccounts();
+    assert.equal(saved.length, 2);
+    assert.equal(saved.find((a) => a.user.username === 'bob').isActive, true);
+    assert.equal(saved.find((a) => a.user.username === 'alice').connected, true);
+    assert.equal(saved.find((a) => a.user.username === 'alice').isActive, false);
+
+    // 3. Switch back to alice in 1 click without password
+    const switched = await authMod.switchAccount('1');
+    assert.equal(switched.username, 'alice');
+    assert.equal(authMod.getCurrentUser().username, 'alice');
+
+    // 4. Logout active account (alice): alice stays remembered as signed_out, bob stays connected
+    await authMod.logoutAccount();
+    assert.equal(authMod.isAuthenticated(), false);
+    saved = authMod.getSavedAccounts();
+    assert.equal(saved.length, 2);
+    assert.equal(saved.find((a) => a.user.username === 'alice').connected, false);
+    assert.equal(saved.find((a) => a.user.username === 'bob').connected, true);
+
+    // 5. Attempting to switch to signed-out alice throws ACCOUNT_SIGNED_OUT
+    await assert.rejects(() => authMod.switchAccount('1'), (err) => err && err.code === 'ACCOUNT_SIGNED_OUT');
+
+    // 6. Switch to connected bob succeeds, then logoutAllAccounts keeps both remembered & signed_out
+    await authMod.switchAccount('2');
+    assert.equal(authMod.getCurrentUser().username, 'bob');
+    await authMod.logoutAllAccounts();
+    assert.equal(authMod.isAuthenticated(), false);
+    saved = authMod.getSavedAccounts();
+    assert.equal(saved.length, 2);
+    assert.ok(saved.every((a) => a.connected === false));
+
+    // 7. Forget alice removes alice completely
+    await authMod.forgetAccount('1');
+    saved = authMod.getSavedAccounts();
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].user.username, 'bob');
+  } finally {
+    globalThis.localStorage = prevLs;
+    globalThis.fetch = prevFetch;
   }
 });

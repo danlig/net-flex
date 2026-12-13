@@ -54,6 +54,45 @@
     </form>
 
     <div class="topbar-actions">
+      <div id="topbar-account-controls" class="topbar-account-controls" hidden>
+        <div class="account-switcher-wrap">
+          <button
+            id="btn-account-switcher"
+            class="btn btn-ghost account-pill-btn"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Cambia account o aggiungi sessione"
+          >
+            <span id="topbar-account-avatar" class="account-avatar" aria-hidden="true">?</span>
+            <span id="topbar-account-name" class="account-pill-name">-</span>
+            <span class="account-pill-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="account-switcher-menu" class="account-dropdown hidden" role="menu" aria-label="Gestione account">
+            <div class="account-dropdown-head">
+              <div class="account-dropdown-current">
+                <strong id="dropdown-account-name">-</strong>
+                <span id="dropdown-account-role" class="lan-proxy-badge">Utente</span>
+              </div>
+              <span class="account-dropdown-sub">Account su questo dispositivo</span>
+            </div>
+            <div id="topbar-accounts-list" class="account-list"></div>
+            <div class="account-dropdown-footer">
+              <button id="btn-topbar-add-account" class="btn btn-sm account-action-btn" type="button">+ Aggiungi account</button>
+              <button id="btn-topbar-admin" class="btn btn-primary btn-sm account-action-btn" type="button" hidden>🛡️ Dashboard Super-Admin</button>
+              <button id="btn-topbar-logout-all" class="btn btn-sm btn-danger-soft account-action-btn" type="button" hidden>Esci da tutti</button>
+            </div>
+          </div>
+        </div>
+        <button id="btn-topbar-logout" class="btn btn-ghost btn-logout-quick" type="button" title="Esci dall'account attivo" aria-label="Esci">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          <span class="logout-label">Esci</span>
+        </button>
+      </div>
       <button id="btn-settings" class="btn btn-ghost btn-icon" type="button" title="Impostazioni" aria-label="Impostazioni">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"></circle>
@@ -185,9 +224,12 @@
         <p class="section-meta">
           I tuoi plugin, cronologia e liste sono cifrati con la tua password (AES-256-GCM) e sincronizzati in tempo reale tra i tuoi dispositivi.
         </p>
+        <div id="settings-accounts-list" class="account-list"></div>
         <div class="local-backup-actions">
+          <button id="btn-settings-add-account" class="btn btn-sm" type="button">+ Aggiungi account</button>
           <button id="btn-open-admin" class="btn btn-primary btn-sm" type="button" hidden>🛡️ Dashboard Super-Admin</button>
-          <button id="btn-account-logout" class="btn btn-sm" type="button">Esci</button>
+          <button id="btn-account-logout" class="btn btn-sm btn-danger-soft" type="button">Esci</button>
+          <button id="btn-account-logout-all" class="btn btn-sm btn-danger-soft" type="button" hidden>Esci da tutti</button>
         </div>
         <details id="change-password-details" class="plugin-paste-details">
           <summary>Cambia password (ri-cifra automaticamente il vault)</summary>
@@ -377,11 +419,19 @@
   <!-- Mandatory Auth Gate (Login / Register) -->
   <div id="auth-gate" class="ext-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
     <div class="ext-gate-card auth-card">
-      <span class="ext-gate-badge">Accesso Riservato • Vault Cifrato E2E</span>
+      <div class="auth-gate-head-row">
+        <span class="ext-gate-badge">Accesso Riservato • Vault Cifrato E2E</span>
+        <button id="btn-auth-cancel" class="btn btn-ghost btn-sm hidden" type="button">✕ Annulla</button>
+      </div>
       <h1 id="auth-gate-title" class="ext-gate-title">Accedi a NET-Flex</h1>
       <p class="ext-gate-desc">
         Per usare NET-Flex è necessario un account approvato dal super-admin. I tuoi plugin e la cronologia vengono cifrati con la tua password e sincronizzati automaticamente tra tutti i tuoi dispositivi.
       </p>
+
+      <div id="auth-saved-accounts-wrap" class="auth-saved-accounts hidden">
+        <span class="auth-saved-label">Account salvati su questo dispositivo</span>
+        <div id="auth-saved-accounts-list" class="account-list"></div>
+      </div>
 
       <div class="ext-method-tabs" role="tablist" aria-label="Accesso o Registrazione">
         <button type="button" class="auth-tab-btn active" data-auth-tab="login" role="tab" aria-selected="true">Accedi</button>
@@ -424,6 +474,23 @@
   <!-- Mandatory Usage Mode & Extension Gate (Hosting Mode) -->
   <div id="extension-gate" class="ext-gate hidden" role="dialog" aria-modal="true" aria-labelledby="ext-gate-title">
     <div class="ext-gate-card">
+      <div id="gate-account-bar" class="gate-account-bar hidden">
+        <div class="gate-account-info">
+          <span id="gate-account-avatar" class="account-avatar" aria-hidden="true">?</span>
+          <span class="gate-account-text">Connesso come <strong id="gate-account-name">-</strong></span>
+        </div>
+        <div class="gate-account-actions">
+          <button id="btn-gate-switch-account" class="btn btn-sm" type="button" aria-expanded="false">Cambia account</button>
+          <button id="btn-gate-logout" class="btn btn-sm btn-danger-soft" type="button">Esci</button>
+        </div>
+      </div>
+      <div id="gate-accounts-drawer" class="gate-accounts-drawer hidden">
+        <div id="gate-accounts-list" class="account-list"></div>
+        <div class="gate-drawer-footer">
+          <button id="btn-gate-add-account" class="btn btn-sm" type="button">+ Aggiungi account</button>
+          <button id="btn-gate-logout-all" class="btn btn-sm btn-danger-soft" type="button" hidden>Esci da tutti</button>
+        </div>
+      </div>
       <span class="ext-gate-badge">Modalità Hosting • 100% Locale</span>
       <h1 id="ext-gate-title" class="ext-gate-title">Scegli come usare NET-Flex</h1>
       <p id="ext-gate-desc" class="ext-gate-desc">

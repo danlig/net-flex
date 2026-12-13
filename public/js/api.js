@@ -152,6 +152,12 @@ function usesLocalClientDb() {
   return appMode === 'hosting' || appMode === 'proxy';
 }
 
+export async function setClientStoreNamespace(namespace = '') {
+  if (usesLocalClientDb()) {
+    await clientStore.setNamespace(namespace);
+  }
+}
+
 export function getHostingConfig() {
   return { ...hostingConfig };
 }
